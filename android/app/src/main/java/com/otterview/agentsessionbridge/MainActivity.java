@@ -9,7 +9,6 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -46,7 +45,6 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.file.Files;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -59,11 +57,12 @@ public final class MainActivity extends Activity {
   private static final int RESULT_NOTIFICATION_ID = 41027;
 
   private WebView webView;
+  private int townNavigationBarColor;
   private PhoneBridge bridge;
   private ConnectorBridge connectorBridge;
   private static final int REQUEST_CONNECTOR_CAMERA=41029;
   private SpeechRecognizer recognizer;
-  private TextToSpeech textToSpeech;
+  private volatile TextToSpeech textToSpeech;
   private volatile boolean textToSpeechReady;
   private volatile boolean conversationAudioActive;
   private volatile float ttsRate = 1.0f;
@@ -151,19 +150,25 @@ public final class MainActivity extends Activity {
     audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
   }
 
-  private String preferredTtsEnginePackage() {
-    try {
-      Intent service = new Intent("android.intent.action.TTS_SERVICE");
-      List<ResolveInfo> engines = getPackageManager().queryIntentServices(service, 0);
-      if (engines == null || engines.isEmpty()) return null;
-      String preferred = "com.oplus.ttsaccessibilityengine";
-      for (ResolveInfo engine : engines) {
-        if (engine.serviceInfo != null && preferred.equals(engine.serviceInfo.packageName)) return preferred;
+  private boolean returningFromSpeechSettings;
+  private int ttsBindingGeneration;
+
+  void installSpeechData() {
+    if (isFinishing() || isDestroyed() || conversationAudioActive) return;
+    Intent install = new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA);
+    String engine = textToSpeech == null ? null : textToSpeech.getDefaultEngine();
+    if (engine != null) install.setPackage(engine);
+    for (Intent intent : new Intent[] { install, new Intent("com.android.settings.TTS_SETTINGS"),
+        new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS) }) {
+      try {
+        startActivity(intent);
+        returningFromSpeechSettings = true;
+        return;
+      } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+        // Some vendor engines expose language downloads only in system settings.
       }
-      return engines.get(0).serviceInfo == null ? null : engines.get(0).serviceInfo.packageName;
-    } catch (Exception error) {
-      return null;
     }
+    postVoiceState("speak-error", UiText.text("本机语音播报失败，请检查语音引擎或改用云端语音"), false);
   }
 
   void startConversationAudio(boolean speakerOn) {
@@ -248,9 +253,27 @@ public final class MainActivity extends Activity {
     UiText.configure(BuildConfig.APP_LANGUAGE, entries);
   }
 
+  // Match the chat's paper surface on both sides of the WebView. Older
+  // devices need their original navigation color for legible system icons.
+  @SuppressWarnings("deprecation")
+  void setChatAppearance(boolean inChat) {
+    runOnUiThread(() -> {
+      if (isFinishing() || isDestroyed()) return;
+      int paper = inChat ? 0xfffffaf0 : 0xfff5f3ec;
+      getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(paper));
+      if (Build.VERSION.SDK_INT < 35) {
+        getWindow().setStatusBarColor(paper);
+        if (Build.VERSION.SDK_INT >= 27) {
+          getWindow().setNavigationBarColor(inChat ? paper : townNavigationBarColor);
+        }
+      }
+    });
+  }
+
   @Override
   protected void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
+    townNavigationBarColor = getWindow().getNavigationBarColor();
     configureUiLanguage();
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
@@ -300,9 +323,9 @@ public final class MainActivity extends Activity {
         return true;
       }
     });
-    bridge = new PhoneBridge(this);
+    bridge = PhoneLabExtension.createBridge(this);
     webView.addJavascriptInterface(bridge, "AgentBridge");
-    webView.addJavascriptInterface(new PhoneActions(this), "PhoneActions");
+    PhoneLabExtension.attach(this, webView);
     connectorBridge=new ConnectorBridge(this);
     webView.addJavascriptInterface(connectorBridge,"ConnectorBridge");
     if(getIntent()!=null&&Intent.ACTION_VIEW.equals(getIntent().getAction())&&getIntent().getData()!=null)connectorBridge.acceptUri(getIntent().getData().toString());
@@ -326,34 +349,46 @@ public final class MainActivity extends Activity {
     }
     setContentView(content);
     initializeConversationAudio();
-    String ttsEngine = preferredTtsEnginePackage();
-    textToSpeech = new TextToSpeech(this, status -> {
-      textToSpeechReady = status == TextToSpeech.SUCCESS;
-      if (textToSpeechReady) {
-        int language = textToSpeech.setLanguage(UiText.speechLocale());
-        textToSpeechReady = language != TextToSpeech.LANG_MISSING_DATA
-            && language != TextToSpeech.LANG_NOT_SUPPORTED;
-        AudioAttributes attributes = new AudioAttributes.Builder()
-            .setUsage(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                ? AudioAttributes.USAGE_ASSISTANT : AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build();
-        textToSpeech.setAudioAttributes(attributes);
-        textToSpeech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-          @Override public void onStart(String utteranceId) {
-            postVoiceState("speaking", "", false);
-          }
+    bindSpeechEngine();
+  }
 
-          @Override public void onDone(String utteranceId) {
-            postVoiceState("speak-ended", "", false);
-          }
+  private void bindSpeechEngine() {
+    textToSpeechReady = false;
+    int generation = ++ttsBindingGeneration;
+    if (textToSpeech != null) textToSpeech.shutdown();
+    textToSpeech = new TextToSpeech(this, status -> new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+      if (generation != ttsBindingGeneration || isFinishing() || isDestroyed()) return;
+      onSpeechEngineInitialized(status);
+      webView.evaluateJavascript("window.dispatchEvent(new Event('speechEngineChanged'))", null);
+    }));
+  }
 
-          @Override public void onError(String utteranceId) {
-            postVoiceState("speak-error", UiText.text("语音播报失败"), false);
-          }
-        });
+  private void onSpeechEngineInitialized(int status) {
+    // Android may finish binding the voice service after this Activity was recreated.
+    TextToSpeech engine = textToSpeech;
+    if (engine == null || isFinishing() || isDestroyed() || status != TextToSpeech.SUCCESS) return;
+    int language = engine.setLanguage(UiText.speechLocale());
+    if (language == TextToSpeech.LANG_MISSING_DATA || language == TextToSpeech.LANG_NOT_SUPPORTED) return;
+    AudioAttributes attributes = new AudioAttributes.Builder()
+        .setUsage(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            ? AudioAttributes.USAGE_ASSISTANT : AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build();
+    engine.setAudioAttributes(attributes);
+    engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+      @Override public void onStart(String utteranceId) {
+        postVoiceState("speaking", "", false);
       }
-    }, ttsEngine);
+
+      @Override public void onDone(String utteranceId) {
+        postVoiceState("speak-ended", "", false);
+      }
+
+      @Override public void onError(String utteranceId) {
+        postVoiceState("speak-error", UiText.text("语音播报失败"), false);
+      }
+    });
+    textToSpeechReady = true;
   }
 
   void startVoiceRecognition(boolean autoSend) {
@@ -501,6 +536,8 @@ public final class MainActivity extends Activity {
   boolean speakText(String text) {
     if (!textToSpeechReady || textToSpeech == null) return false;
     runOnUiThread(() -> {
+      TextToSpeech engine = textToSpeech;
+      if (engine == null || !textToSpeechReady || isFinishing() || isDestroyed()) return;
       cancelCloudSynthesis();
       stopCloudSpeechPlayback();
       // Stop any live microphone capture before playing the reply so the
@@ -522,14 +559,14 @@ public final class MainActivity extends Activity {
           // The recognizer may already be idle.
         }
       }
-      textToSpeech.setLanguage(UiText.speechLocale());
-      textToSpeech.setAudioAttributes(new AudioAttributes.Builder()
+      engine.setLanguage(UiText.speechLocale());
+      engine.setAudioAttributes(new AudioAttributes.Builder()
           .setUsage(conversationAudioActive ? AudioAttributes.USAGE_VOICE_COMMUNICATION
               : Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? AudioAttributes.USAGE_ASSISTANT : AudioAttributes.USAGE_MEDIA)
           .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
-      textToSpeech.setSpeechRate(ttsRate);
-      textToSpeech.setPitch(ttsPitch);
-      int result = textToSpeech.speak(text, TextToSpeech.QUEUE_FLUSH, null, "butler-reply");
+      engine.setSpeechRate(ttsRate);
+      engine.setPitch(ttsPitch);
+      int result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "butler-reply");
       postVoiceState(result == TextToSpeech.SUCCESS ? "speaking" : "speak-error",
           result == TextToSpeech.SUCCESS ? "" : UiText.text("本机语音播报失败，请检查语音引擎或改用云端语音"), false);
     });
@@ -550,13 +587,7 @@ public final class MainActivity extends Activity {
           String url = synthesizeCloudSpeechUrl(apiKey, text, generation);
           runOnUiThread(() -> {
             if (generation != speechGeneration.get() || isFinishing() || isDestroyed()) {
-              if (url.startsWith("file:")) {
-                try {
-                  File cached = new File(new java.net.URI(url)).getCanonicalFile();
-                  if (cached.toPath().startsWith(getCacheDir().getCanonicalFile().toPath())
-                      && cached.getName().startsWith("butler-speech-")) cached.delete();
-                } catch (Exception ignored) { /* Cache cleanup only. */ }
-              }
+              if (url.startsWith("file:")) { try { new File(new java.net.URI(url)).delete(); } catch (Exception ignored) { /* Cache cleanup only. */ } }
               return;
             }
             playSpeechUrl(url);
@@ -834,12 +865,14 @@ public final class MainActivity extends Activity {
   }
 
   boolean getTtsStatus(java.util.Map<String, Object> status) {
-    status.put("ready", textToSpeechReady && textToSpeech != null);
+    TextToSpeech speech = textToSpeech;
+    boolean ready = textToSpeechReady && speech != null;
+    status.put("ready", ready);
     try {
-      if (textToSpeech != null) {
-        String engine = textToSpeech.getDefaultEngine();
+      if (ready) {
+        String engine = speech.getDefaultEngine();
         if (engine != null) status.put("engine", engine);
-        status.put("language", textToSpeech.getLanguage().toString());
+        status.put("language", speech.getLanguage().toString());
       }
     } catch (Exception error) {
       // Status stays best-effort; speaking itself reports failures.
@@ -1066,6 +1099,10 @@ public final class MainActivity extends Activity {
   @Override
   protected void onResume() {
     super.onResume();
+    if (returningFromSpeechSettings) {
+      returningFromSpeechSettings = false;
+      bindSpeechEngine();
+    }
     try {
       if (ManagedRuntime.get(this).coordinator.snapshot().optBoolean("enabled") && !ManagedButlerService.running())
         ManagedButlerService.start(this);
@@ -1093,10 +1130,10 @@ public final class MainActivity extends Activity {
       recognizer.destroy();
       recognizer = null;
     }
-    if (textToSpeech != null) {
-      textToSpeech.shutdown();
-      textToSpeech = null;
-    }
+    textToSpeechReady = false;
+    TextToSpeech engine = textToSpeech;
+    textToSpeech = null;
+    if (engine != null) engine.shutdown();
     if (bridge != null) bridge.close();
     if (webView != null) {
       webView.destroy();

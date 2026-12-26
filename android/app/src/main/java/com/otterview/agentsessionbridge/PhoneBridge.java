@@ -4,8 +4,8 @@ import android.webkit.JavascriptInterface;
 import org.json.JSONObject;
 
 /** Stable WebView API. Validation and execution belong to the controller and services. */
-final class PhoneBridge {
-  private final PhoneController controller;
+class PhoneBridge {
+  final PhoneController controller;
 
   PhoneBridge(MainActivity activity) { this(new PhoneController(activity)); }
   PhoneBridge(PhoneController controller) { this.controller = controller; }
@@ -16,7 +16,9 @@ final class PhoneBridge {
   }
 
   @JavascriptInterface
-  public String beginNoteCommand(String payload) { return controller.beginNoteCommand(payload); }
+  public String setChatAppearance(boolean inChat) {
+    return controller.setChatAppearance(inChat);
+  }
 
   @JavascriptInterface
   public String studioOverview() {
@@ -62,9 +64,6 @@ final class PhoneBridge {
   }
 
   @JavascriptInterface
-  public String beginPhoneCommand(String payload) { return controller.beginPhoneCommand(payload); }
-
-  @JavascriptInterface
   public String beginStudioMessage(String content) {
     return controller.beginStudioMessage(content);
   }
@@ -77,6 +76,21 @@ final class PhoneBridge {
   @JavascriptInterface
   public String beginStudioModelCheck() {
     return controller.beginStudioModelCheck();
+  }
+
+  @JavascriptInterface
+  public String beginFetchStudioModels(String payload) {
+    return controller.beginFetchStudioModels(payload);
+  }
+
+  @JavascriptInterface
+  public String openModelBillingPage(String providerKey) {
+    return controller.openModelBillingPage(providerKey);
+  }
+
+  @JavascriptInterface
+  public String openModelKeyPage(String providerKey) {
+    return controller.openModelKeyPage(providerKey);
   }
 
   @JavascriptInterface
@@ -128,6 +142,9 @@ final class PhoneBridge {
   public String setTtsEnginePreference(boolean preferCloud) {
     return controller.setTtsEnginePreference(preferCloud);
   }
+
+  @JavascriptInterface
+  public String installSpeechData() { return controller.installSpeechData(); }
 
   @JavascriptInterface
   public String getOfflineVoiceModelStatus() { return controller.getOfflineVoiceModelStatus(); }

@@ -66,3 +66,75 @@ test('stream failure after visible text never resubmits or returns a successful 
     check(visible.equals(Arrays.asList("partial")));check(count.get()==1&&broken.disconnected);System.out.println("ok");
   }`);
 });
+
+test('model discovery parses OpenAI and gateway lists, refuses redirects, and never leaks keys',t=>{
+  harness(t,'ModelDiscoveryClient',`${fixtures}
+  public static void main(String[] args)throws Exception{
+    Connection openai=new Connection(new JSONObject().put("data",new JSONArray()
+      .put(new JSONObject().put("id","deepseek-v4-pro"))
+      .put(new JSONObject().put("id","deepseek-chat"))
+      .put(new JSONObject().put("id","deepseek-chat"))
+      .put(new JSONObject().put("id","bad\\nline"))).toString());
+    List<String> requested=new ArrayList<>();
+    ChatCompletionClient client=new ChatCompletionClient(url->{requested.add(url.toString());return openai;},()->{});
+    JSONArray found=client.listModels("https://api.deepseek.com/v1/chat/completions/","sk-topsecret-1234567890");
+    check(requested.equals(Arrays.asList("https://api.deepseek.com/v1/models")));
+    check(openai.disconnected&&!openai.getInstanceFollowRedirects());
+    check(found.length()==2&&found.getString(0).equals("deepseek-chat")&&found.getString(1).equals("deepseek-v4-pro"));
+
+    Connection gemini=new Connection(new JSONObject().put("models",new JSONArray()
+      .put(new JSONObject().put("name","models/gemini-3.8-flash"))
+      .put("custom-model")).toString());
+    JSONArray alt=new ChatCompletionClient(url->gemini,()->{}).listModels("https://gateway.example/v1","key");
+    check(alt.length()==2&&alt.getString(0).equals("custom-model")&&alt.getString(1).equals("gemini-3.8-flash"));
+
+    Connection redirect=new Connection("");redirect.status=302;
+    try{new ChatCompletionClient(url->redirect,()->{}).listModels("https://api.deepseek.com/v1","sk-secret");throw new AssertionError();}
+    catch(IllegalStateException e){check(e.getMessage().contains("重定向")&&!e.getMessage().contains("sk-secret"));}
+    check(redirect.disconnected);
+
+    Connection unauthorized=new Connection("invalid sk-secret-value");unauthorized.status=401;
+    try{new ChatCompletionClient(url->unauthorized,()->{}).listModels("https://api.deepseek.com/v1","sk-secret-value");throw new AssertionError();}
+    catch(IllegalStateException e){check(e.getMessage().contains("401")&&!e.getMessage().contains("sk-secret-value"));}
+
+    Connection notFound=new Connection("not found");notFound.status=404;
+    try{new ChatCompletionClient(url->notFound,()->{}).listModels("https://api.deepseek.com/v1","sk-secret");throw new AssertionError();}
+    catch(IllegalStateException e){check(e.getMessage().contains("/models"));}
+
+    for(String badUrl:new String[]{"http://public.example/v1","https://user:pass@example.com/v1","https://example.com/v1?k=1"}){
+      try{client.listModels(badUrl,"sk-secret");throw new AssertionError(badUrl);}catch(IllegalArgumentException expected){}
+    }
+    System.out.println("ok");
+  }`);
+});
+
+test('reasoning effort maps cleanly for DeepSeek, Kimi, DashScope, Zhipu and OpenAI-compatible endpoints',t=>{
+  harness(t,'ReasoningEffortMapping',`${fixtures}
+  static JSONObject optionsFor(String baseUrl,String modelId,String effort)throws Exception{
+    JSONObject req=new JSONObject().put("model",modelId).put("max_tokens",1800).put("temperature",0.2);
+    JSONObject m=new JSONObject().put("baseUrl",baseUrl).put("modelId",modelId);
+    if(effort!=null)m.put("reasoningEffort",effort);
+    ChatCompletionProtocol.applyRequestOptions(req,m);
+    return req;
+  }
+  public static void main(String[] args)throws Exception{
+    JSONObject dsAuto=optionsFor("https://api.deepseek.com/v1","deepseek-flash","auto");
+    check(dsAuto.optInt("max_tokens")==1800&&dsAuto.has("temperature")&&!dsAuto.has("thinking")&&!dsAuto.has("reasoning_effort"));
+    JSONObject dsOff=optionsFor("https://api.deepseek.com/v1","deepseek-v4-pro","off");
+    check(dsOff.getJSONObject("thinking").getString("type").equals("disabled"));
+    JSONObject dsHigh=optionsFor("https://api.deepseek.com/v1","deepseek-reasoner","high");
+    check(dsHigh.getJSONObject("thinking").getString("type").equals("enabled")&&dsHigh.getString("reasoning_effort").equals("high")&&dsHigh.optInt("max_tokens")==8192&&!dsHigh.has("temperature"));
+    JSONObject k3Off=optionsFor("https://api.kimi.com/coding/v1","k3-256k","off");
+    check(k3Off.getJSONObject("thinking").getString("type").equals("disabled")&&!k3Off.has("reasoning_effort"));
+    JSONObject k3High=optionsFor("https://api.kimi.com/coding/v1","k3-256k","high");
+    check(k3High.getString("reasoning_effort").equals("high")&&k3High.optInt("max_completion_tokens")==8192);
+    JSONObject qwenHigh=optionsFor("https://dashscope.aliyuncs.com/compatible-mode/v1","qwen-plus","medium");
+    check(qwenHigh.optBoolean("enable_thinking")&&qwenHigh.optInt("max_tokens")==8192);
+    JSONObject zhipuHigh=optionsFor("https://open.bigmodel.cn/api/paas/v4","glm-4.5","high");
+    check(zhipuHigh.getJSONObject("thinking").getString("type").equals("enabled"));
+    JSONObject openaiOff=optionsFor("https://api.openai.com/v1","o4-mini","off");
+    check(openaiOff.getString("reasoning_effort").equals("none"));
+    try{ChatCompletionProtocol.normalizeReasoningEffort("turbo");throw new AssertionError();}catch(IllegalArgumentException expected){}
+    System.out.println("ok");
+  }`);
+});

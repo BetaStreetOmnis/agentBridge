@@ -29,6 +29,73 @@ function runHarness(t, name, body) {
   return execFileSync(java, ['-cp', root, name], { encoding: 'utf8', timeout: 10000 });
 }
 
+test('late TTS initialization and queued speech are harmless after the chat activity is destroyed', t => {
+  const init = methods('MainActivity.java', '  private void onSpeechEngineInitialized(', '  void startVoiceRecognition(');
+  const speak = methods('MainActivity.java', '  boolean speakText(', '  /** Queues synthesis');
+  const output = runHarness(t, 'ChatSpeechHarness', `
+class ChatSpeechHarness {
+  static class Build {
+    static class VERSION { static int SDK_INT = 35; }
+    static class VERSION_CODES { static int O = 26; }
+  }
+  static class AudioAttributes {
+    static int USAGE_ASSISTANT, USAGE_MEDIA, USAGE_VOICE_COMMUNICATION, CONTENT_TYPE_SPEECH;
+    static class Builder {
+      Builder setUsage(int usage) { return this; }
+      Builder setContentType(int type) { return this; }
+      AudioAttributes build() { return new AudioAttributes(); }
+    }
+  }
+  interface UtteranceProgressListener {
+    void onStart(String id); void onDone(String id); void onError(String id);
+  }
+  static class TextToSpeech {
+    static final int SUCCESS=0, LANG_MISSING_DATA=-1, LANG_NOT_SUPPORTED=-2, QUEUE_FLUSH=0;
+    int language, initialized, spoken;
+    int setLanguage(java.util.Locale locale) { initialized++; return language; }
+    void setAudioAttributes(AudioAttributes attributes) {}
+    void setOnUtteranceProgressListener(UtteranceProgressListener listener) {}
+    void setSpeechRate(float rate) {}
+    void setPitch(float pitch) {}
+    int speak(String value, int mode, Object params, String id) { spoken++; return SUCCESS; }
+  }
+  TextToSpeech textToSpeech;
+  boolean textToSpeechReady, destroyed, finishing, conversationAudioActive, cloudRecording;
+  float ttsRate, ttsPitch;
+  Runnable queued;
+  static class Capture { void stop() {} void stopListening() {} }
+  Capture recognizer, cloudRecorder;
+  void runOnUiThread(Runnable request) { queued=request; }
+  void cancelCloudSynthesis() {} void stopCloudSpeechPlayback() {}
+  void stopStreamingCapture() {} void cleanupCloudRecorder() {}
+  boolean isFinishing() { return finishing; }
+  boolean isDestroyed() { return destroyed; }
+  void postVoiceState(String key, String message, boolean send) {}
+  ${init}
+  ${speak}
+  void check() {
+    onSpeechEngineInitialized(0);
+    if (textToSpeechReady) throw new AssertionError();
+    TextToSpeech engine=textToSpeech=new TextToSpeech();
+    finishing=true; onSpeechEngineInitialized(0);
+    finishing=false; destroyed=true; onSpeechEngineInitialized(0);
+    destroyed=false; onSpeechEngineInitialized(-1);
+    if (engine.initialized!=0 || textToSpeechReady) throw new AssertionError();
+    engine.language=-2; onSpeechEngineInitialized(0);
+    if (textToSpeechReady || speakText("unavailable")) throw new AssertionError();
+    engine.language=0; onSpeechEngineInitialized(0);
+    if (!textToSpeechReady || !speakText("ready")) throw new AssertionError();
+    queued.run();
+    if (engine.spoken!=1 || !speakText("late")) throw new AssertionError();
+    textToSpeech=null; textToSpeechReady=false; destroyed=true;
+    queued.run(); onSpeechEngineInitialized(0);
+    if (engine.spoken!=1 || textToSpeechReady) throw new AssertionError();
+  }
+  public static void main(String[] args) { new ChatSpeechHarness().check(); System.out.print("ok"); }
+}`);
+  assert.equal(output, 'ok');
+});
+
 test('failed credential encryption preserves saved values and never publishes plaintext or cache updates', t => {
   const seal = methods('BridgeStore.java', '  private SharedPreferences.Editor writeSealed(', '  /** AES-GCM');
   const result = runHarness(t, 'SealingHarness', `
@@ -115,7 +182,6 @@ public class SpeechHarness {
   boolean isFinishing() { return false; }
   boolean isDestroyed() { return false; }
   void runOnUiThread(Runnable body) { if (Thread.currentThread() == main) body.run(); else ui.add(body); }
-  File getCacheDir() { return new File(System.getProperty("java.io.tmpdir"), "speech-fixture"); }
   void stopCloudSpeechPlayback() {}
   void stopStreamingCapture() {}
   void playSpeechUrl(String url) { plays.incrementAndGet(); }

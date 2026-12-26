@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="./model-settings.css">
 <link rel="stylesheet" href="./voice-settings.css">
   <link rel="stylesheet" href="./butler-workspace.css">
+  <link rel="stylesheet" href="./connector-cards.css">
 </head>
 <body>
 <div class="app">
@@ -33,25 +34,28 @@
     </div>
   </header>
 
-  <div class="connectorEntry">
-    <button id="openConnector" type="button" aria-label="扫码连接电脑">
-      <svg class="connectorEntryIcon uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><path d="M8 8h3v3H8zm5 5h3v3h-3zm0-5h3m-8 5v3"/></svg>
-      <span class="connectorEntryText"><strong id="connectorEntryTitle">扫码连接电脑</strong><span id="connectorEntryDescription">在手机查看和回复电脑会话</span></span>
+  <div class="townEntries" id="townEntries">
+    <div class="connectorEntry">
+      <button id="openConnector" type="button" aria-label="扫码连接电脑" aria-describedby="connectorEntryDescription">
+        <svg class="connectorEntryIcon uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><path d="M8 8h3v3H8zm5 5h3v3h-3zm0-5h3m-8 5v3"/></svg>
+        <span class="connectorEntryCompact" aria-hidden="true" id="connectorEntryCompact">扫码配对</span>
+        <span class="connectorEntryText"><strong id="connectorEntryTitle">扫码连接电脑</strong><span id="connectorEntryDescription">在手机查看和回复电脑会话</span></span>
+        <svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+      </button>
+    </div>
+    <button class="townButler" id="openTownButler" type="button" aria-controls="butler">
+      <span class="townButlerAvatar" id="townButlerAvatar" aria-hidden="true"></span>
+      <span class="townButlerText"><strong>和管家聊天</strong><span>问进度、聊任务</span></span>
       <svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
     </button>
   </div>
-  <button class="townButler" id="openTownButler" type="button" aria-controls="butler">
-    <span class="townButlerAvatar" id="townButlerAvatar" aria-hidden="true"></span>
-    <span class="townButlerText"><strong>和管家聊天</strong><span>问进度、聊任务</span></span>
-    <svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-  </button>
   <section class="summary" id="summary">
     <div class="townScene" aria-hidden="true"><i class="townWindow"></i><i class="townPlant"></i><i class="townDesk"></i></div>
-    <div class="summaryMain">
+    <div class="summaryMain" aria-live="polite">
       <strong id="taskCount">0 位员工</strong>
+      <p id="networkLine">正在读取本机网段…</p>
       <button id="attentionCount" type="button" disabled title="查看待输入任务">0 个待输入</button>
     </div>
-    <p id="networkLine">正在读取本机网段…</p>
   </section>
 
   <nav class="tabs" aria-label="视图">
@@ -65,19 +69,23 @@
     <section id="butler" class="view hidden">
       <article class="butlerHero">
         <div class="butlerHeroBody">
-          <span class="employeeStage" id="piAvatar" aria-hidden="true"></span>
+          <button class="smallAction" type="button" id="backToTown" aria-label="返回办公小镇"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
           <header class="butlerHeroHeader">
+            <span id="piAvatar" aria-hidden="true"></span>
             <h2 id="piSheetTitle">小镇管家</h2>
             <p id="piMeta">模型未连接</p>
+            <button type="button" id="butlerAssistantPicker" aria-haspopup="dialog">选择助手</button>
           </header>
           <button class="callToggle" type="button" id="startCall" aria-controls="desktopCallChoice" aria-expanded="false"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3H4a1 1 0 0 0-1 1c0 9.4 7.6 17 17 17a1 1 0 0 0 1-1v-3l-5-2-2 2a14 14 0 0 1-7-7l2-2-2-5Z"/></svg><span class="actionLabel">打电话</span></button>
         </div>
         <details id="butlerActions" class="butlerActions">
           <summary aria-label="更多操作" title="更多操作"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></summary>
+          <div class="butlerMenu">
           <div class="officeActions butlerToolbar" role="group" aria-label="管家操作">
             <button class="smallAction" type="button" id="openPhoneActions" aria-haspopup="dialog"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M10 18h4"/></svg><span class="actionLabel">手机操作</span></button>
             <button class="smallAction" type="button" id="openManaged"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 2 2 3-4M11 6h10M3 14h5m3 0h10M3 21h5m3 0h10"/></svg><span class="actionLabel">跟进</span></button>
             <button class="smallAction" type="button" id="openCloudFromButler"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/></svg><span class="actionLabel">配置模型</span></button>
+            <button class="smallAction" type="button" id="openAppearanceFromButler"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 3-.7 2.5-2.2 1.3-2.5-.8L2 10l1.8 1.8v2.5L2 16l1.6 3 2.5-.8 2.2 1.3L9 22h4l.7-2.5 2.2-1.3 2.5.8 1.6-3-1.8-1.7v-2.5L20 10l-1.6-3-2.5.8-2.2-1.3L13 3z"/><circle cx="11" cy="12.5" r="3"/></svg><span class="actionLabel">外观</span></button>
             <button class="smallAction" type="button" id="openVoiceSettings" aria-label="语音设置" title="语音设置"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h7m6 0h3M4 17h3m6 0h7"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg><span class="actionLabel">语音设置</span></button>
             <button class="smallAction" type="button" id="refreshButler" aria-label="刷新管家状态"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 8a7 7 0 0 1 11.6-2L20 9M4 15l2.3 3A7 7 0 0 0 17.9 16"/></svg><span class="actionLabel">刷新</span></button>
           </div>
@@ -88,12 +96,18 @@
           <details id="butlerComposerOptions" class="butlerComposerOptions">
             <summary><span>对话设置</span><span id="butlerScopePreview">整个小镇</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg></summary>
             <div class="butlerComposerPanel">
-              <div class="chatQuickRow" aria-label="快捷提问">
-                <button type="button" data-quick-prompt="今天最应该先处理哪件事？">今天先处理哪件？</button>
-                <button type="button" data-quick-prompt="请总结今日进展和风险。">总结今日进展</button>
-                <button type="button" data-quick-prompt="帮我安排明天的优先级。">安排明日</button>
-              </div>
+              <label class="chatPositionOption"><input type="checkbox" id="chatNearInput"><span>短对话靠近输入框</span></label>
               <label id="piMemoryScopeRow" class="piMemoryScope hidden">记忆范围<select id="piMemoryScope"><option value="0">整个小镇</option></select></label>
+              <div id="butlerThinkingRow" class="butlerThinkingRow hidden">
+                <span class="butlerThinkingLabel">思考强度</span>
+                <div class="butlerThinkingChoices" id="butlerThinkingChoices" role="group" aria-label="思考强度">
+                  <button type="button" data-thinking-level="auto" aria-pressed="true">默认</button>
+                  <button type="button" data-thinking-level="off" aria-pressed="false">关闭</button>
+                  <button type="button" data-thinking-level="low" aria-pressed="false">轻度</button>
+                  <button type="button" data-thinking-level="medium" aria-pressed="false">中等</button>
+                  <button type="button" data-thinking-level="high" aria-pressed="false">深度</button>
+                </div>
+              </div>
               <div class="voiceOptions">
                 <button type="button" id="voiceAutoSend" class="active" aria-pressed="true"><svg class="voicePreferenceMark" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="3"/><path class="preferenceCheck" d="m6 10 3 3 5-6"/></svg><span>说完自动发送</span></button>
                 <button type="button" id="voiceSpeakReply" class="active" aria-pressed="true"><svg class="voicePreferenceMark" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="3"/><path class="preferenceCheck" d="m6 10 3 3 5-6"/></svg><span>语音播报</span></button>
@@ -101,6 +115,7 @@
               </div>
             </div>
           </details>
+          </div>
         </details>
         <div class="desktopCallChoice" id="desktopCallChoice" hidden>
           <p>打电话使用手机管家，当前电脑会话会保留。</p>
@@ -108,7 +123,6 @@
           <button class="smallAction" id="desktopCallCancel" type="button">继续文字聊天</button>
         </div>
       </article>
-      <button type="button" id="butlerAssistantPicker" aria-haspopup="dialog">选择助手</button>
       <label id="butlerSourceRow" class="butlerSource" hidden>使用的助手<select id="butlerSource"></select></label>
 
       <div class="connectionHint" id="connectionHint" role="status">
@@ -118,6 +132,10 @@
 
       <section class="butlerSection butlerConversation">
         <div id="piMessages" class="piMessages" role="log" aria-live="polite" aria-label="管家对话"></div>
+        <button id="chatJumpLatest" class="chatJumpLatest hidden" type="button" aria-label="回到最新消息">
+          <svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15M6 13l6 6 6-6"/></svg>
+          <span id="chatJumpLatestLabel">回到最新</span>
+        </button>
       </section>
 
       <details class="butlerDetails" id="butlerAttentionDetails">
@@ -328,7 +346,13 @@
   <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="managedTitle">
     <header><h2 id="managedTitle">手机持续跟进</h2><button class="iconButton subtle" data-close="managedBackdrop" aria-label="关闭跟进设置"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
     <div class="managedBody">
-      <p id="managedStatus" role="status">尚未启动</p>
+      <div class="managedStatusBanner" id="managedStatusBanner" data-running="false" data-enabled="false">
+        <span class="managedStatusDot" aria-hidden="true"></span>
+        <div class="managedStatusCopy">
+          <p id="managedStatus" role="status">尚未启动</p>
+          <span class="managedSummaryMeta" id="managedSummaryMeta">暂无跟进任务</span>
+        </div>
+      </div>
       <div class="managedControls"><button type="button" class="primaryAction" id="toggleManaged">启动手机管家</button><button type="button" class="ghostAction" id="refreshManaged">刷新</button></div>
       <p class="formNote">开启后会显示常驻通知。锁屏和省电设置可能延迟检查；应用被强制停止后，需要重新打开。暂停跟进不会停止电脑上已开始的任务。</p>
       <div id="managedJobs" class="managedJobs"></div>
@@ -344,6 +368,11 @@
             <p class="formNote">先在 Agent Server 创建会话并配置工作目录。手机绑定该会话进行跟进，执行环境由服务端提供。</p>
           </div>
           <label>这次要完成什么<textarea id="managedGoal" rows="2" maxlength="4000" required placeholder="例如：训练页面显示进度和失败原因"></textarea></label>
+          <div class="managedPresets" role="group" aria-label="快捷跟进策略">
+            <button type="button" class="managedPresetChip" data-managed-preset="observe">只观察提醒</button>
+            <button type="button" class="managedPresetChip" data-managed-preset="develop">按方案推进并补测</button>
+            <button type="button" class="managedPresetChip" data-managed-preset="debug">排错直到测试通过</button>
+          </div>
           <label>允许管家处理的范围<textarea id="managedRules" rows="3" maxlength="4000" required placeholder="例如：按已确认的设计继续开发并补测试；不增加通知，不发布，有新方案先问我"></textarea></label>
           <label class="managedPermission"><input id="managedAllowReplies" type="checkbox">允许在上述范围内自动回复</label>
           <div class="two"><label>最多自动回复次数<input id="managedMaxReplies" type="number" min="1" max="20" value="3" required></label><label>跟进时长（分钟）<input id="managedMinutes" type="number" min="10" max="1440" value="120" required></label></div>
@@ -363,7 +392,7 @@
     </header>
     <form id="cloudForm">
       <div class="modelFormScroll">
-        <label id="modelProfileNameLabel">配置名称<input id="modelProfileName" maxlength="120" placeholder="例如：日常聊天、代码助手"></label>
+        <label id="modelProfileNameLabel">配置名称<input id="modelProfileName" maxlength="120" placeholder="留空自动按服务商和模型命名"></label>
         <section aria-labelledby="modelServiceTitle">
           <div class="modelSectionHeading"><h3 id="modelServiceTitle">模型服务</h3><span class="modelConnectionBadge" id="modelConnectionBadge" role="status">未配置</span></div>
           <select id="modelProvider" class="hidden" tabindex="-1" aria-hidden="true"></select>
@@ -381,10 +410,38 @@
         </details>
         <section class="modelCredentials" aria-label="模型凭据">
           <div>
-            <label>模型名称<input id="modelId" placeholder="填写已开通的模型 ID" autocapitalize="none" spellcheck="false" maxlength="160" required></label>
-            <div id="modelSuggestions" class="modelSuggestions hidden" role="group" aria-label="常用模型"></div>
+            <div class="modelFieldHeader">
+              <label for="modelApiKey">API Key</label>
+              <div class="modelConsoleLinks">
+                <button type="button" class="modelInlineLink hidden" id="openProviderBilling">官网充值</button>
+                <button type="button" class="modelInlineLink hidden" id="openProviderKeyPage">获取密钥</button>
+              </div>
+            </div>
+            <input id="modelApiKey" type="password" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="粘贴所选服务的 API Key" aria-describedby="modelKeyHint">
+            <p class="modelKeyHint" id="modelKeyHint"></p>
           </div>
-          <div><label>API Key<input id="modelApiKey" type="password" autocomplete="off" placeholder="粘贴所选服务的 API Key" aria-describedby="modelKeyHint"></label><p class="modelKeyHint" id="modelKeyHint"></p></div>
+          <div>
+            <label for="modelId">模型名称</label>
+            <input id="modelId" placeholder="填写已开通的模型 ID" autocapitalize="none" spellcheck="false" maxlength="160" required>
+            <div id="modelSuggestions" class="modelSuggestions hidden" role="group" aria-label="常用模型"></div>
+            <div class="modelFetchRow">
+              <button type="button" class="smallAction" id="fetchStudioModels">获取可用模型</button>
+              <span class="modelFetchNote" id="modelFetchStatus" role="status" aria-live="polite">不消耗 Token，可同时验证密钥</span>
+            </div>
+            <div id="modelDiscoveryPanel" class="modelDiscoveryPanel hidden">
+              <input id="modelDiscoverySearch" type="search" placeholder="搜索已获取的模型" aria-label="搜索已获取的模型">
+              <div id="modelDiscoveryList" class="modelSuggestions" role="group" aria-label="已获取的模型"></div>
+            </div>
+          </div>
+          <label class="modelReasoningRow" for="modelReasoningEffort"><span>思考强度</span>
+            <select id="modelReasoningEffort">
+              <option value="auto">默认（跟随模型）</option>
+              <option value="off">关闭思考（快问快答）</option>
+              <option value="low">轻度思考</option>
+              <option value="medium">中等思考</option>
+              <option value="high">深度排查</option>
+            </select>
+          </label>
         </section>
         <details class="modelAdvancedDetails" id="modelAdvanced">
           <summary>更多设置与配置导入</summary>
@@ -410,7 +467,7 @@
       <div><h2 id="voiceSheetTitle">语音设置</h2><p>选好声音，也让管家听懂你。</p></div>
       <button type="button" class="iconButton subtle" data-close="voiceBackdrop" aria-label="关闭语音设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </header>
-    <form id="voiceForm" onSubmit="return false">
+    <form id="voiceForm">
       <div class="voiceFormScroll">
         <fieldset class="voiceProviderField"><legend>选择语音服务</legend><div id="voiceProviderChoices" class="voiceProviderChoices" aria-label="语音服务商">
           <button type="button" class="voiceCommonChoice" data-voice-provider="system" aria-pressed="true">本机语音<small>无需密钥</small></button>
@@ -421,7 +478,7 @@
         </div></fieldset>
         <p id="voiceProviderHint" class="voiceHint"></p>
         <div id="offlineVoiceModel" class="voiceCapabilities hidden">
-          <div><strong>离线模型</strong><span id="offlineVoiceModelStatus" role="status" aria-live="polite"></span></div>
+          <div><strong>语音输入模型</strong><span id="offlineVoiceModelStatus" role="status" aria-live="polite"></span></div>
           <progress id="offlineVoiceProgress" class="hidden" value="0" max="100" aria-label="模型下载进度"></progress>
           <button id="downloadOfflineVoice" type="button" class="secondaryAction">下载离线模型</button>
         </div>
@@ -429,6 +486,7 @@
           <p id="voiceActiveProvider" class="voiceActiveProvider"></p>
           <div><strong>语音输入</strong><span id="voiceInputStatus">正在读取识别与麦克风状态…</span></div>
           <div><strong>声音播报</strong><span id="ttsEngineStatus">正在读取本机语音引擎…</span></div>
+          <button type="button" id="installSpeechData" class="secondaryAction hidden">安装或管理系统语音包</button>
         </div>
         <div id="voiceCloudFields" class="voiceCloudFields hidden">
           <label>语音 API Key<input id="voiceApiKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="填入所选服务的密钥"></label>
@@ -471,17 +529,27 @@
     <div class="callAvatar" id="callAvatar" aria-hidden="true"></div>
     <strong class="callStatus" id="callStatus">正在接通…</strong>
     <p class="callTranscript" id="callTranscript">说话后会自动发给管家，管家回复后继续聆听。</p>
-    <button type="button" class="callRecovery hidden" id="callRetry">重新聆听</button>
+    <div class="callActionRow">
+      <button type="button" class="callQuickAction hidden" id="callQuickAction">说完，立即发送</button>
+      <button type="button" class="callRecovery hidden" id="callRetry">重新聆听</button>
+    </div>
     <div class="callWave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
     <div class="callControls">
-      <button type="button" id="callMute" class="callControl" aria-pressed="false"><span>🎤</span><span id="callMuteLabel">静音</span></button>
-      <button type="button" id="callSpeaker" class="callControl active" aria-pressed="true"><span>🔊</span>扬声器</button>
-      <button type="button" id="callEnd" class="callControl end"><span>⏏</span>挂断</button>
+      <button type="button" id="callMute" class="callControl" aria-pressed="false"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg><span id="callMuteLabel">静音</span></button>
+      <button type="button" id="callSpeaker" class="callControl active" aria-pressed="true"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.8 5.8a9 9 0 0 1 0 12.4"/></svg><span>扬声器</span></button>
+      <button type="button" id="callEnd" class="callControl end"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/></svg><span>挂断</span></button>
     </div>
   </section>
 </div>
 
 <div class="butlerChatDock safe hidden" id="butlerChatDock">
+  <button type="button" id="undoChatDraft" hidden>
+    <svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5-5 5 5 5M4 10h10a6 6 0 0 1 0 12h-2"/></svg>
+    <span>撤销清空</span>
+  </button>
+  <div class="chatComposerMeta" aria-live="polite">
+    <span id="chatComposerStatus">按 Enter 发送 · Shift+Enter 换行</span>
+  </div>
   <div class="voicePanel hidden" id="voicePanel" aria-live="polite">
     <div class="voiceWave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
     <div>
@@ -490,12 +558,27 @@
     </div>
   </div>
   <div class="chatInputRow">
-    <button class="voiceButton" id="voiceButton" type="button" aria-label="按住说话，也可以轻点开始或结束"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>
+    <button id="expandChatDraft" type="button" aria-controls="piInput" aria-expanded="false" aria-label="展开草稿" hidden>
+      <svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path class="expandIcon" d="M14 4h6v6M20 4l-6 6M10 20H4v-6m0 6 6-6"/>
+        <path class="collapseIcon" d="M20 10h-6V4m0 6 6-6M4 14h6v6m0-6-6 6"/>
+      </svg>
+      <span>收起草稿</span>
+    </button>
+    <span id="chatDraftLength" aria-hidden="true"></span>
+    <button id="chatPromptButton" type="button" aria-haspopup="dialog" aria-controls="chatPromptDialog" aria-label="快捷提问"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button>
     <label class="sr-only" for="piInput">问管家安排</label>
-    <textarea id="piInput" rows="1" maxlength="4000" placeholder="说说你想做的事…"></textarea>
-    <button class="sendButton" id="sendPi" type="button" aria-label="发送"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19 0-14M6 11l6-6 6 6"/></svg></button>
+    <textarea id="piInput" rows="1" maxlength="4000" enterkeyhint="enter" placeholder="给管家发消息…"></textarea>
+    <button class="voiceButton" id="voiceButton" type="button" aria-label="按住说话，也可以轻点开始或结束"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>
+    <button id="clearChatDraft" type="button" aria-label="清空草稿" hidden><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></svg></button>
+    <button class="sendButton" id="sendPi" type="button" hidden disabled aria-label="发送"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19 0-14M6 11l6-6 6 6"/></svg></button>
   </div>
 </div>
+
+<dialog id="chatPromptDialog" aria-labelledby="chatPromptTitle">
+  <div class="assistantDialogHeader"><h2 id="chatPromptTitle">快捷提问</h2><button type="button" id="chatPromptClose" aria-label="关闭快捷提问"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg></button></div>
+  <div id="chatPromptList" class="chatWelcomeActions"></div>
+</dialog>
 
 <div class="sheetBackdrop hidden" id="connectorBackdrop">
   <section class="sheet connectorSheet" role="dialog" aria-modal="true" aria-labelledby="connectorTitle">
@@ -534,12 +617,13 @@
 <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 <dialog id="butlerAssistantDialog" aria-labelledby="butlerAssistantTitle">
   <div class="assistantDialogHeader"><h2 id="butlerAssistantTitle">选择助手</h2><button type="button" id="butlerAssistantClose" class="messageAction" aria-label="关闭">关闭</button></div>
-  <p>电脑助手沿用原会话的模型和上下文。手机管家可配置你自己的模型。</p>
+  <p>电脑会话沿用原有上下文，草稿随会话保留。</p>
   <input id="butlerAssistantSearch" type="search" placeholder="搜索工具或会话" aria-label="搜索助手">
   <div id="butlerAssistantList"></div>
   <button type="button" id="butlerAssistantConfigure">配置手机管家模型</button>
 </dialog>
 <script src="./language.js"></script>
+<script src="./edition.js"></script>
 <script src="./i18n-en.js"></script>
 <script src="./model-settings-i18n.js"></script>
 <script src="./voice-settings-i18n.js"></script>
@@ -569,5 +653,6 @@
 <script src="./phone-actions.js"></script>
 <script src="./phone.js"></script>
 <script src="./connector.js"></script>
+<script src="./connector-cards.js"></script>
 </body>
 </html>

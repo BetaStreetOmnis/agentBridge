@@ -112,11 +112,63 @@ final class ChatCompletionClient {
     }
   }
 
+  JSONArray listModels(String baseUrl, String apiKey) throws Exception {
+    String clean = baseUrl == null ? "" : baseUrl.trim();
+    while (clean.endsWith("/")) clean = clean.substring(0, clean.length() - 1);
+    if (clean.endsWith("/chat/completions")) clean = clean.substring(0, clean.length() - "/chat/completions".length());
+    if (clean.isEmpty()) throw new IllegalArgumentException(UiText.text("模型 Base URL 不能为空"));
+    URL endpoint = new URL(clean + "/models");
+    boolean local = endpoint.getHost().equals("localhost") || endpoint.getHost().equals("127.0.0.1")
+        || endpoint.getHost().equals("[::1]");
+    if (!endpoint.getProtocol().equals("https") && !(endpoint.getProtocol().equals("http") && local)) {
+      throw new IllegalArgumentException(UiText.text("模型 Base URL 须使用 HTTPS；本机模型可用 HTTP"));
+    }
+    if (endpoint.getUserInfo() != null || endpoint.getQuery() != null || endpoint.getRef() != null) {
+      throw new IllegalArgumentException(UiText.text("模型 Base URL 不能带凭据、查询参数或片段"));
+    }
+    String key = apiKey == null ? "" : apiKey.trim();
+    HttpURLConnection connection = null;
+    try {
+      connection = connections.open(endpoint);
+      connection.setRequestMethod("GET");
+      connection.setInstanceFollowRedirects(false);
+      connection.setConnectTimeout(15_000);
+      connection.setReadTimeout(20_000);
+      connection.setRequestProperty("Accept", "application/json");
+      if (!key.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + key);
+      int status = connection.getResponseCode();
+      if (status >= 300 && status < 400) {
+        throw new IllegalStateException(UiText.text("模型地址发生了重定向，已拒绝发送密钥，请填写最终地址"));
+      }
+      InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+      String body = readBody(stream, 1_000_000);
+      if (status >= 400) {
+        String detail = (key.isEmpty() ? body : body.replace(key, "[密钥已隐藏]")).replaceAll("\\s+", " ").trim();
+        if (status == 401 || status == 403) {
+          throw new IllegalStateException(UiText.text("模型返回 HTTP ") + status
+              + UiText.text("，API Key 无效或无权限，请检查密钥和地域"));
+        }
+        if (status == 404 || status == 405) {
+          throw new IllegalStateException(UiText.text("该服务未开放 /models 列表接口，请手动填写模型名称"));
+        }
+        throw new IllegalStateException(UiText.text("模型返回 HTTP ") + status
+            + (detail.isEmpty() ? "" : "：" + detail.substring(0, Math.min(detail.length(), 180))));
+      }
+      return ChatCompletionProtocol.parseModelList(body);
+    } catch (IOException error) {
+      if (error instanceof java.net.UnknownHostException) networkFailure.run();
+      throw new IllegalStateException(UiText.text("拉取模型列表失败：") + error.getMessage());
+    } finally {
+      if (connection != null) connection.disconnect();
+    }
+  }
+
   private HttpURLConnection post(JSONObject model, JSONArray messages, JSONArray tools,
       String toolChoice, boolean stream, int readTimeout) throws Exception {
     HttpURLConnection connection = connections.open(new URL(model.getString("baseUrl") + "/chat/completions"));
     try {
       connection.setRequestMethod("POST");
+      connection.setInstanceFollowRedirects(false);
       connection.setConnectTimeout(15_000);
       connection.setReadTimeout(readTimeout);
       connection.setDoOutput(true);

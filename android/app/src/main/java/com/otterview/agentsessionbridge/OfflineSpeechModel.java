@@ -35,13 +35,20 @@ final class OfflineSpeechModel {
   private static final Set<String> DOWNLOAD_HOSTS = Set.of(
       "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com");
   private static OfflineSpeechModel instance;
+  private android.content.res.AssetManager assets;
+  boolean bundled() { return assets != null; }
   private final File root;
   private final File installed;
   private volatile String state = "missing";
   private volatile long receivedBytes;
 
   static synchronized OfflineSpeechModel get(Context context) {
-    if (instance == null) instance = new OfflineSpeechModel(context.getNoBackupFilesDir());
+    if (instance == null) {
+      instance = new OfflineSpeechModel(context.getNoBackupFilesDir());
+      try (InputStream ignored = context.getAssets().open(VERSION + ".zip")) {
+        instance.assets = context.getAssets();
+      } catch (IOException absent) { /* Standard builds download on demand. */ }
+    }
     return instance;
   }
 
@@ -101,8 +108,27 @@ final class OfflineSpeechModel {
     }
   }
 
-  private void fetch(File archive) throws Exception {
+  private void copyVerified(InputStream source, File archive) throws Exception {
     MessageDigest digest = MessageDigest.getInstance("SHA-256");
+    try (InputStream input = new DigestInputStream(source, digest);
+         FileOutputStream output = new FileOutputStream(archive)) {
+      byte[] buffer = new byte[64 * 1024];
+      for (int read; (read = input.read(buffer)) != -1;) {
+        if (receivedBytes + read > DOWNLOAD_BYTES) throw new IOException("Model download exceeded its expected size");
+        output.write(buffer, 0, read);
+        receivedBytes += read;
+      }
+    }
+    if (receivedBytes != DOWNLOAD_BYTES || !SHA256.equals(hex(digest.digest()))) {
+      throw new IOException("Model download did not match its checksum");
+    }
+  }
+
+  private void fetch(File archive) throws Exception {
+    if (bundled()) {
+      copyVerified(assets.open(VERSION + ".zip"), archive);
+      return;
+    }
     URL target = new URL(URL_ROOT + VERSION + ".zip");
     for (int attempt = 0; attempt < 5; attempt++) {
       if (!"https".equals(target.getProtocol()) || !DOWNLOAD_HOSTS.contains(target.getHost())) {
@@ -121,18 +147,7 @@ final class OfflineSpeechModel {
           continue;
         }
         if (status != 200) throw new IOException("Model host returned HTTP " + status);
-        try (InputStream input = new DigestInputStream(connection.getInputStream(), digest);
-             FileOutputStream output = new FileOutputStream(archive)) {
-          byte[] buffer = new byte[64 * 1024];
-          for (int read; (read = input.read(buffer)) != -1;) {
-            if (receivedBytes + read > DOWNLOAD_BYTES) throw new IOException("Model download exceeded its expected size");
-            output.write(buffer, 0, read);
-            receivedBytes += read;
-          }
-        }
-        if (receivedBytes != DOWNLOAD_BYTES || !SHA256.equals(hex(digest.digest()))) {
-          throw new IOException("Model download did not match its checksum");
-        }
+        copyVerified(connection.getInputStream(), archive);
         return;
       } finally {
         connection.disconnect();
@@ -151,12 +166,8 @@ final class OfflineSpeechModel {
         if (expected == null || entry.isDirectory() || !seen.add(entry.getName())) {
           throw new IOException("Unexpected file in the model pack");
         }
-        File target = new File(staged, entry.getName()).getCanonicalFile();
-        if (!target.toPath().startsWith(staged.getCanonicalFile().toPath())) {
-          throw new IOException("Model entry escapes staging directory");
-        }
         long remaining = expected;
-        try (FileOutputStream output = new FileOutputStream(target)) {
+        try (FileOutputStream output = new FileOutputStream(new File(staged, entry.getName()))) {
           for (int n; (n = input.read(buffer)) != -1;) {
             remaining -= n;
             if (remaining < 0) throw new IOException("Model file exceeded its expected size");

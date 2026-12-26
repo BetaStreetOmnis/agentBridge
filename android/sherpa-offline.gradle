@@ -1,44 +1,84 @@
-// Pinned upstream assets; generated files stay in build/ and never enter Git.
-def prepared = layout.buildDirectory.dir('generated/sherpa-offline')
-def cache = new File(gradle.gradleUserHomeDir, 'caches/agentbridge-sherpa')
-def release = 'https://github.com/k2-fsa/sherpa-onnx/releases/download'
-def artifact = ["$release/v2.0.1/sherpa-onnx-2.0.1.aar", 'sherpa-onnx-2.0.1.aar', 'a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7']
-def digest = { File file ->
-  def sha = java.security.MessageDigest.getInstance('SHA-256')
-  file.withInputStream { stream ->
-    byte[] buffer = new byte[65536]
-    for (int n; (n = stream.read(buffer)) != -1;) sha.update(buffer, 0, n)
-  }
-  sha.digest().encodeHex().toString()
+// Optional Sherpa-ONNX offline speech runtime (-PofflineVoice=true).
+// Default is false so standard APKs avoid ~25.6 MB of native ONNX/Sherpa libraries.
+def offlineVoiceRaw = providers.gradleProperty('offlineVoice').getOrElse('false')
+if (!(offlineVoiceRaw in ['true', 'false'])) {
+  throw new GradleException('offlineVoice must be true or false')
 }
-def prepare = tasks.register('prepareSherpaOffline') {
-  inputs.property('sources', artifact.toString())
-  outputs.dir(prepared)
-  doLast {
-    cache.mkdirs()
-    def (url, name, sha) = artifact
-    File file = new File(cache, name)
-    if (!file.isFile() || digest(file) != sha) {
-      if (gradle.startParameter.offline) throw new GradleException("Missing verified Sherpa asset: $name. Run once without --offline.")
-      File tmp = File.createTempFile('sherpa-', '.part', cache)
-      try {
-        def connection = new URI(url).toURL().openConnection()
-        connection.connectTimeout = 20000
-        connection.readTimeout = 30000
-        connection.inputStream.withCloseable { input -> tmp.withOutputStream { it << input } }
-        if (digest(tmp) != sha) throw new GradleException("Checksum mismatch for $name")
-        java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-      } finally { tmp.delete() }
+def offlineVoiceEnabled = offlineVoiceRaw == 'true'
+android.defaultConfig.buildConfigField 'boolean', 'OFFLINE_VOICE_ENABLED', offlineVoiceEnabled.toString()
+
+if (!offlineVoiceEnabled) {
+  android.sourceSets.main.java.srcDir('src/noOfflineVoice/java')
+} else {
+  android.sourceSets.main.java.srcDir('src/offlineVoice/java')
+  android.sourceSets.main.assets.srcDir('src/offlineVoice/assets')
+
+  // Pinned upstream assets; generated files stay in build/ and never enter Git.
+  def prepared = layout.buildDirectory.dir('generated/sherpa-offline')
+  def cache = new File(gradle.gradleUserHomeDir, 'caches/agentbridge-sherpa')
+  def release = 'https://github.com/k2-fsa/sherpa-onnx/releases/download'
+  def artifact = ["$release/v2.0.1/sherpa-onnx-2.0.1.aar", 'sherpa-onnx-2.0.1.aar', 'a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7']
+  def digest = { File file ->
+    def sha = java.security.MessageDigest.getInstance('SHA-256')
+    file.withInputStream { stream ->
+      byte[] buffer = new byte[65536]
+      for (int n; (n = stream.read(buffer)) != -1;) sha.update(buffer, 0, n)
     }
-    File output = prepared.get().asFile
-    delete(output)
-    copy {
-      from zipTree(file)
-      include 'classes.jar', 'jni/arm64-v8a/libsherpa-onnx-jni.so', 'jni/arm64-v8a/libonnxruntime.so'
-      into output
+    sha.digest().encodeHex().toString()
+  }
+  def prepare = tasks.register('prepareSherpaOffline') {
+    inputs.property('sources', artifact.toString())
+    outputs.dir(prepared)
+    doLast {
+      cache.mkdirs()
+      def (url, name, sha) = artifact
+      File file = new File(cache, name)
+      if (!file.isFile() || digest(file) != sha) {
+        if (gradle.startParameter.offline) throw new GradleException("Missing verified Sherpa asset: $name. Run once without --offline.")
+        File tmp = File.createTempFile('sherpa-', '.part', cache)
+        try {
+          def connection = new URI(url).toURL().openConnection()
+          connection.connectTimeout = 20000
+          connection.readTimeout = 30000
+          connection.inputStream.withCloseable { input -> tmp.withOutputStream { it << input } }
+          if (digest(tmp) != sha) throw new GradleException("Checksum mismatch for $name")
+          java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally { tmp.delete() }
+      }
+      File output = prepared.get().asFile
+      delete(output)
+      copy {
+        from zipTree(file)
+        include 'classes.jar', 'jni/arm64-v8a/libsherpa-onnx-jni.so', 'jni/arm64-v8a/libonnxruntime.so'
+        into output
+      }
     }
   }
+  android.sourceSets.main.jniLibs.srcDir(prepared.map { it.dir('jni') })
+  tasks.named('preBuild').configure { dependsOn(prepare) }
+  dependencies.add('implementation', files(prepared.map { it.file('classes.jar') }).builtBy(prepare))
 }
-android.sourceSets.main.jniLibs.srcDir(prepared.map { it.dir('jni') })
-tasks.named('preBuild').configure { dependsOn(prepare) }
-dependencies.add('implementation', files(prepared.map { it.file('classes.jar') }).builtBy(prepare))
+
+// Optional self-contained APK for phones that cannot reach the release host.
+def speechPack = providers.gradleProperty('offlineVoicePack').orNull
+if (speechPack) {
+  if (!offlineVoiceEnabled) throw new GradleException('offlineVoicePack requires -PofflineVoice=true')
+  def sourcePack = rootProject.file(speechPack)
+  def bundle = tasks.register('bundleOfflineVoicePack', Sync) {
+    from(sourcePack)
+    rename { 'xasr-zh-en-int8-v1.zip' }
+    into(layout.buildDirectory.dir('generated/offline-speech-assets'))
+    doFirst {
+      if (!sourcePack.isFile()) throw new GradleException('Missing offline voice pack')
+      def sha = java.security.MessageDigest.getInstance('SHA-256')
+      sourcePack.withInputStream { input ->
+        byte[] buffer = new byte[65536]
+        for (int n; (n = input.read(buffer)) != -1;) sha.update(buffer, 0, n)
+      }
+      if (sha.digest().encodeHex().toString() != 'd493734b3b39be233badef29aed3ca93151ffa7f3d8d56c07e3a22c65b6e4b0a')
+        throw new GradleException('Invalid offline voice pack')
+    }
+  }
+  android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir("generated/offline-speech-assets"))
+  tasks.named("preBuild").configure { dependsOn(bundle) }
+}

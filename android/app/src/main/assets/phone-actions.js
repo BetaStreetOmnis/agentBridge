@@ -2,6 +2,13 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
+  if (window.OFFICE_TOWN_EDITION === 'core') {
+    const trigger = $('openPhoneActions');
+    if (trigger) { trigger.hidden = true; trigger.classList.add('hidden'); trigger.remove(); }
+    const dialog = $('phoneActionsDialog');
+    if (dialog) { dialog.hidden = true; dialog.classList.add('hidden'); dialog.remove(); }
+    return;
+  }
   const en = document.documentElement.lang.startsWith('en');
   const t = (zh, english) => en ? english : zh;
   const bridge = window.PhoneActions;

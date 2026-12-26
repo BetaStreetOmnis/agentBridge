@@ -52,7 +52,7 @@ final class PhoneController {
   private static final int MAX_OUTPUT = 2_000_000;
   private static final String CODEX_THREAD_ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
-  private final MainActivity activity;
+  final MainActivity activity;
   private final Context appContext;
 
   JSONObject voiceConfig() throws Exception {
@@ -75,9 +75,9 @@ final class PhoneController {
     catch (Exception error) { return false; }
   }
 
-  private final BridgeStore store;
+  final BridgeStore store;
   private final ChatCompletionClient modelClient;
-  private final BridgeOperations operations = new BridgeOperations();
+  final BridgeOperations operations = new BridgeOperations();
   /** Keyed by identity: two live sessions must never share a slot. */
   private final Map<Session, Session> relayBastionSessions = new IdentityHashMap<>();
   private final SecureRandom secureRandom = new SecureRandom();
@@ -178,15 +178,20 @@ final class PhoneController {
         apiKey = sameDestination ? old.optString("apiKey", "") : "";
       }
       if (apiKey.isEmpty()) throw new IllegalArgumentException(UiText.text("请填写模型 API Key；更换地址时必须重新填写"));
+      String reasoningEffort = ChatCompletionProtocol.normalizeReasoningEffort(
+          input.has("reasoningEffort") ? input.optString("reasoningEffort", "auto") : old.optString("reasoningEffort", "auto"));
+      String name = input.optString("name", "").trim();
+      if (name.isEmpty()) name = modelId;
       JSONObject model = new JSONObject()
           .put("enabled", true)
           .put("profileId", old.optString("profileId"))
-          .put("name", input.optString("name", modelId).trim())
+          .put("name", name)
           .put("favorite", old.optBoolean("favorite"))
           .put("provider", "openai-compatible")
           .put("modelId", modelId)
           .put("baseUrl", baseUrl)
           .put("apiKey", apiKey)
+          .put("reasoningEffort", reasoningEffort)
           .put("updatedAt", now());
       String runtime = input.optString("runtime", "phone");
       if (!runtime.equals("phone") && !runtime.equals("pi")) throw new IllegalArgumentException("Unknown butler runtime");
@@ -216,13 +221,23 @@ final class PhoneController {
       JSONObject input=new JSONObject(payload), active=store.studioModel();
       JSONArray profiles=store.studioModelProfiles(), next=new JSONArray();
       String id=input.optString("id"), action=input.optString("action"); boolean found=false;
-      if(!action.equals("select") && !action.equals("favorite") && !action.equals("delete")) throw new IllegalArgumentException("Unknown profile action");
+      if(!action.equals("select") && !action.equals("favorite") && !action.equals("delete") && !action.equals("reasoning")) throw new IllegalArgumentException("Unknown profile action");
+      String reasoning = "";
+      if (action.equals("reasoning")) {
+        reasoning = input.optString("value", "auto").trim().toLowerCase(java.util.Locale.ROOT);
+        if (!reasoning.equals("auto") && !reasoning.equals("off") && !reasoning.equals("low")
+            && !reasoning.equals("medium") && !reasoning.equals("high")) {
+          throw new IllegalArgumentException("Unsupported reasoning effort");
+        }
+        if (id.isEmpty()) id = active.optString("profileId");
+      }
       for(int i=0;i<profiles.length();i++) {
         JSONObject item=profiles.getJSONObject(i);
         if(item.optString("profileId").equals(id)) {
           found=true;
           if(action.equals("delete")) { if(id.equals(active.optString("profileId"))) throw new IllegalStateException("请先切换其他模型，再删除当前配置"); continue; }
           if(action.equals("favorite")) item.put("favorite", !item.optBoolean("favorite"));
+          if(action.equals("reasoning")) item.put("reasoningEffort", reasoning);
           if(action.equals("select") || id.equals(active.optString("profileId"))) active=item;
         }
         next.put(item);
@@ -397,166 +412,21 @@ final class PhoneController {
     return snapshot;
   }
 
-  public String beginNoteCommand(String payload) {
-    boolean acquired=false;
-    try {
-      JSONObject input=new JSONObject(payload);String value=input.optString("content");
-      if(!NoteCommand.accepts(value))return success(new JSONObject().put("handled",false));
-      if(activity==null)throw new IllegalStateException("请在手机小镇中使用 / Open Office Town on your phone");
-      // Validate intent/time before starting a model request or changing local drafts.
-      JSONObject preferences=NotePreferences.read(activity);
-      if(!NoteCommand.listRequest(value))NoteCommand.dueAt(value,preferences,System.currentTimeMillis());
-      JSONObject model=(NoteCommand.existing(value)||NoteCommand.listRequest(value))?new JSONObject():readyStudioModel();
-      if(!store.beginStudioTurn())throw new IllegalStateException(UiText.text("上一条管家消息仍在处理，请等待回复"));
-      acquired=true;int id=store.nextId(),scope=input.optInt("taskId");
-      JSONObject operation=registerOperation(id,"model",UiText.english()?"Writing your note…":"正在生成笔记文案…");
-      startWorker("note-command-"+id,()->{
-        try {
-          String answer;
-          try {answer=executeNoteCommand(value,preferences,model,id);}
-          catch(Exception error){answer=(UiText.english()?"Note request did not complete: ":"笔记请求未全部完成：")+error.getMessage()+(UiText.english()?"\nCheck the draft list before retrying to avoid duplicates. Nothing was published.":"\n请先查看笔记列表再重试，避免重复生成。没有发布任何内容。");}
-          JSONArray messages=PhoneCommand.appendTurn(store.studioMessages(),value,answer,now(),"studio-"+id,scope);
-          store.saveStudioMessages(messages);
-          operations.completeStudio(id,UiText.english()?"Note result saved":"笔记结果已保存",localStudioSnapshot().put("messages",messages).put("reply",messages.getJSONObject(messages.length()-1)));
-        }catch(Exception error){try{updateOperation(id,"failed",UiText.text("笔记结果无法保存，请先查看笔记列表，避免重复生成"),"");}catch(Exception ignored){}}
-        finally{store.endStudioTurn();}
-      });
-      return success(new JSONObject().put("handled",true).put("operation",operation));
-    }catch(Exception error){if(acquired)store.endStudioTurn();return failure(error);}
+  // Package-private hooks used by optional edition extensions (e.g. lab flavor).
+  JSONObject extensionReadyStudioModel() throws Exception { return readyStudioModel(); }
+  JSONObject extensionLocalStudioSnapshot() throws Exception { return localStudioSnapshot(); }
+  JSONObject extensionRegisterOperation(int id, String phase, String message) throws Exception { return registerOperation(id, phase, message); }
+  void extensionStartWorker(String name, Runnable body) { startWorker(name, body); }
+  void extensionUpdateOperation(int id, String phase, String message, Object network) throws Exception { updateOperation(id, phase, message, network); }
+  String extensionChatCompletion(JSONObject model, JSONArray messages, JSONArray tools) throws Exception { return chatCompletion(model, messages, tools); }
+  String extensionModelMessageText(JSONObject message) { return modelMessageText(message); }
+  String extensionPiButlerReply(JSONObject model, String value, JSONObject snapshot, int taskId,
+      Integer operationId, java.util.function.Consumer<String> partial,
+      java.util.function.Consumer<String> progress, boolean check) throws Exception {
+    return piButlerReply(model, value, snapshot, taskId, operationId, partial, progress, check);
   }
-
-  private String executeNoteCommand(String value,JSONObject preferences,JSONObject model,int id)throws Exception {
-    if(NoteCommand.listRequest(value)) {
-      NoteTasks.markDue(activity,System.currentTimeMillis());JSONArray notes=NoteTasks.list(activity);
-      if(notes.length()==0)return UiText.english()?"No local note drafts or reminders yet.":"还没有本机笔记草稿或提醒。";
-      StringBuilder summary=new StringBuilder(UiText.english()?"Local drafts and reminders (not published):":"本机笔记与提醒（均未确认发布）：");
-      for(int i=notes.length()-1;i>=Math.max(0,notes.length()-20);i--) {
-        JSONObject n=notes.getJSONObject(i);long due=n.optLong("dueAt");
-        summary.append("\n\n• ").append(n.optString("title")).append("\n").append(n.optString("id"));
-        if(due>0)summary.append("\n").append(java.time.Instant.ofEpochMilli(due).atZone(java.time.ZoneId.of(preferences.optString("zone"))));
-        summary.append(" · ").append(n.optString("state").equals("due")?(UiText.english()?"Due":"待发布"):due>0?(UiText.english()?"Reminder scheduled":"已安排提醒"):(UiText.english()?"Draft":"草稿"));
-      }
-      return summary.toString();
-    }
-    boolean existing=NoteCommand.existing(value);
-    JSONObject previous=null;
-    if(existing){JSONArray notes=NoteTasks.list(activity);if(notes.length()==0)throw new IllegalArgumentException("还没有笔记草稿 / No draft exists yet");previous=notes.getJSONObject(notes.length()-1);}
-    long due=NoteCommand.scheduleRequested(value)||!existing?NoteCommand.dueAt(value,preferences,System.currentTimeMillis()):previous.optLong("dueAt");
-    String mode=NoteCommand.imageMode(value,preferences),image="";
-    if(existing && !value.matches("(?s).*(配图|选图|图片|纯文字|无图).*")){mode="keep";image=previous.optString("image");}
-    if(mode.equals("last")) {
-      JSONArray notes=NoteTasks.list(activity);
-      for(int i=notes.length()-1;i>=0;i--){String candidate=notes.getJSONObject(i).optString("image");if(!candidate.isEmpty()){image=candidate;break;}}
-      if(image.isEmpty())throw new IllegalArgumentException("没有可复用的图片，请说“配图”来选择图片 / No previous image; request an image picker");
-      try(java.io.InputStream check=activity.getContentResolver().openInputStream(android.net.Uri.parse(image))){if(check==null)throw new IllegalArgumentException("上一张图片已不可用 / Previous image unavailable");}
-    }
-    JSONObject copy;
-    if(existing) {copy=new JSONObject().put("title",previous.optString("title")).put("body",previous.optString("body")).put("id",previous.optString("id"));}
-    else {
-    JSONArray request=NoteCommand.messages(value,preferences);String raw;
-    if(model.optString("runtime").equals("pi")) {
-      JSONObject empty=new JSONObject().put("generatedAt",now()).put("tasks",new JSONArray()).put("machines",new JSONArray()).put("memories",new JSONArray());
-      raw=piButlerReply(model,request.getJSONObject(0).optString("content")+"\n用户要求："+value,empty,0,id,text->{},progress->{},true);
-    } else {
-      JSONObject response=new JSONObject(chatCompletion(model,request,null));
-      JSONArray choices=response.optJSONArray("choices");
-      if(choices==null||choices.length()==0||choices.getJSONObject(0).optJSONObject("message")==null)throw new IllegalStateException("模型没有返回文案 / Model returned no note");
-      raw=modelMessageText(choices.getJSONObject(0).getJSONObject("message"));
-    }
-    copy=NoteCommand.copy(raw);
-    }
-    if(due>0 && due<=System.currentTimeMillis() && existing && !NoteCommand.scheduleRequested(value))due=0;
-    copy.put("dueAt",due).put("image",image);
-    JSONObject note=NoteTasks.validate(copy,System.currentTimeMillis());
-    note.put("imageStatus",mode.equals("ask")?"pending":image.isEmpty()?"none":"selected");
-    NoteTasks.save(activity,note);String noteId=note.optString("id");
-    boolean scheduled=NoteTasks.schedule(activity);
-    if(mode.equals("ask")) {
-      updateOperation(id,"phone",UiText.english()?"Choose an image in the system picker…":"请在系统选择器选一张图片；取消也会保留文字草稿","");
-      activity.runOnUiThread(()->{
-        try {
-          if(activity.isFinishing()||!activity.hasWindowFocus()||activity.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked())throw new IllegalStateException("Phone unavailable");
-          activity.startActivity(new android.content.Intent(activity,NoteImageActivity.class).putExtra("noteId",noteId));
-        }catch(Exception error){try{NoteTasks.completeImage(activity,noteId,"","failed");}catch(Exception ignored){}}
-      });
-      long until=android.os.SystemClock.elapsedRealtime()+90000;
-      while(android.os.SystemClock.elapsedRealtime()<until) {
-        note=NoteTasks.find(activity,noteId);if(!note.optString("imageStatus").equals("pending"))break;
-        Thread.sleep(300);
-      }
-    }
-    String status=note.optString("imageStatus");
-    String picture=status.equals("selected")?(UiText.english()?"1 image selected":"已选 1 张图片"):status.equals("pending")?(UiText.english()?"Image picker pending; draft saved":"图片仍待选择，文字草稿已保存"):status.equals("cancelled")?(UiText.english()?"Image selection cancelled; text draft kept":"已取消选图，保留文字草稿"):status.equals("failed")?(UiText.english()?"Image selection failed; choose again in the draft":"选图未完成，请在草稿中重选"):(UiText.english()?"Text only":"纯文字");
-    boolean notifications=activity.getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();
-    String timing=due==0?(UiText.english()?"No reminder":"未设置提醒"):(UiText.english()?"Reminder: ":"提醒时间：")+java.time.Instant.ofEpochMilli(due).atZone(java.time.ZoneId.of(preferences.optString("zone")))+(scheduled?"":(UiText.english()?" (system rejected scheduling; save again)":"（系统未接受调度，请重新保存）"));
-    return (UiText.english()?"Draft saved locally":"已保存本机草稿")+" · "+noteId+"\n\n"+note.optString("title")+"\n\n"+note.optString("body")+"\n\n"+picture+"\n"+timing+(due>0&&!notifications?(UiText.english()?"\nNotifications are disabled. Enable notifications in Android settings for reminders.":"\n通知已关闭，请到系统设置允许小镇通知，才能收到提醒。"):"")+"\n"+(UiText.english()?"Not published. Open Phone actions → Rednote drafts to review and hand off. Reminder delivery depends on Android and notification permission.":"尚未发布。可在“手机操作 → 小红书笔记”查看、修改并交给小红书；提醒受系统调度及通知权限影响。");
-  }
-
-  /** Only called for a fresh user send in the local phone conversation. */
-  public String beginPhoneCommand(String payload) {
-    boolean acquired=false;
-    try {
-      JSONObject input=new JSONObject(payload);
-      String value=input.optString("content");
-      PhoneCommand command=PhoneCommand.parse(value);
-      if(command==null)return success(new JSONObject().put("handled",false));
-      if(activity==null)throw new IllegalStateException("手机操作需要小镇前台页面 / Open Office Town to run phone actions");
-      if(!store.beginStudioTurn())throw new IllegalStateException(UiText.text("上一条管家消息仍在处理，请等待回复"));
-      acquired=true;
-      int id=store.nextId(),scope=input.optInt("taskId");
-      JSONObject operation=registerOperation(id,"phone",(UiText.english()?"Matching an installed app…":"正在匹配手机 App…"));
-      startWorker("phone-command-"+id,()->{
-        try {
-          String answer=executePhoneCommand(command,id);
-          JSONArray messages=PhoneCommand.appendTurn(store.studioMessages(),value,answer,now(),"studio-"+id,scope);
-          store.saveStudioMessages(messages);
-          JSONObject reply=messages.getJSONObject(messages.length()-1);
-          operations.completeStudio(id,(UiText.english()?"Phone action result received":"手机操作结果已返回"),localStudioSnapshot().put("messages",messages).put("reply",reply));
-        }catch(Exception error){
-          try {updateOperation(id,"failed",UiText.text("手机操作结果暂时无法保存，请先查看手机操作面板，避免重复执行"),"");}catch(Exception ignored){}
-        }finally{store.endStudioTurn();}
-      });
-      return success(new JSONObject().put("handled",true).put("operation",operation));
-    }catch(Exception error){if(acquired)store.endStudioTurn();return failure(error);}
-  }
-
-  private String executePhoneCommand(PhoneCommand command,int id)throws Exception {
-    PhoneActions phone=new PhoneActions(activity);
-    JSONObject inventory=new JSONObject(phone.apps());
-    if(!inventory.optBoolean("ok"))return phoneCommandLanguage("无法读取手机 App 列表，请在“更多 → 手机操作”刷新。 / Cannot read apps; refresh Phone actions.");
-    List<JSONObject> candidates=PhoneCommand.matches(command.app,inventory.getJSONObject("data").getJSONArray("apps"));
-    if(candidates.isEmpty())return phoneCommandLanguage("没有找到“"+command.app+"”。请检查是否已安装，或使用完整 App 名称。 / App not found; check installation or use its full name.");
-    if(candidates.size()!=1){
-      StringBuilder names=new StringBuilder();
-      for(int i=0;i<Math.min(candidates.size(),6);i++){
-        JSONObject app=candidates.get(i);names.append("\n- ").append(app.optString("name")).append("（").append(app.optString("packageName")).append("）");
-      }
-      return phoneCommandLanguage("找到多个匹配的 App，尚未执行。请用完整名称或包名重新发送指令： / Multiple apps match; use a full name or package:")+"\n"+names;
-    }
-    JSONObject app=candidates.get(0);
-    JSONObject before=new JSONObject(phone.status()).getJSONObject("data");
-    if(before.optBoolean("busy"))return phoneCommandLanguage("有手机操作正在进行，请在“更多 → 手机操作”查看或停止后再发送。 / A phone action is already running; check or stop it first.");
-    if(!command.action.equals("open")&&!before.optBoolean("enabled"))return phoneCommandLanguage("已找到“"+app.optString("name")+"”，但尚未开启手机操作权限。请到“更多 → 手机操作 → 开启权限”，完成后重新发送这句指令，无需手选 App。输入会替换目标框文字。 / Enable on-device access in More → Phone actions, then resend this command; no app selection is needed. Existing field text will be replaced.");
-    String token="chat-"+id+"-"+java.util.UUID.randomUUID();
-    JSONObject accepted=new JSONObject(phone.run(command.request(app.optString("packageName"),token).toString()));
-    if(!accepted.optBoolean("ok"))return phoneCommandLanguage("未启动手机操作："+accepted.optString("error")+" / Phone action could not start.");
-    String progress="手机操作："+app.optString("name")+"。正在自动定位搜索入口或输入框，最多等待 20 秒；原文字会被替换。 / Phone action: "+app.optString("name")+". Locating Search or a field, up to 20s; existing text is replaced.";
-    updateOperation(id,"phone",phoneCommandLanguage(progress),"");
-    long deadline=android.os.SystemClock.elapsedRealtime()+24000;
-    while(android.os.SystemClock.elapsedRealtime()<deadline){
-      JSONObject current=new JSONObject(phone.status()).getJSONObject("data");
-      if(!token.equals(current.optString("requestId")))return phoneCommandLanguage("手机操作状态已变化，无法确认本次结果，请查看手机操作面板；不会自动重试。 / Action status changed; check Phone actions. No automatic retry.");
-      if(!current.optBoolean("busy"))return (UiText.english()?"Phone action · ":"手机操作 · ")+app.optString("name")+"\n"+phoneCommandLanguage(current.optString("detail"));
-      Thread.sleep(250);
-    }
-    return phoneCommandLanguage("暂时无法确认手机操作结果。请在“更多 → 手机操作”查看或停止，不会自动重试。 / Result not confirmed; check or stop Phone actions. No automatic retry.");
-  }
-
-
-  private static String phoneCommandLanguage(String value) {
-    int separator=value.indexOf(" / ");
-    return separator<0?value:UiText.english()?value.substring(separator+3):value.substring(0,separator);
-  }
+  static String extensionSuccess(JSONObject data) { return success(data); }
+  static String extensionFailure(Exception error) { return failure(error); }
 
   public String beginStudioMessage(String content) {
     return beginScopedStudioTurn(content, 0);
@@ -657,6 +527,102 @@ final class PhoneController {
     }
   }
 
+  /** Fetches available models via GET {baseUrl}/models without consuming tokens or mutating saved settings. */
+  public String beginFetchStudioModels(String payload) {
+    try {
+      JSONObject input = new JSONObject(payload);
+      String baseUrl = validateDirectModelUrl(input.optString("baseUrl", ""));
+      String rawKey = input.optString("apiKey", "").trim();
+      String resolvedKey = rawKey;
+      if (resolvedKey.isEmpty() && !input.optBoolean("newProfile")) {
+        JSONObject saved = store.studioModel();
+        if (baseUrl.equals(saved.optString("baseUrl"))) {
+          resolvedKey = saved.optString("apiKey", "");
+        }
+      }
+      if (resolvedKey.isEmpty()) {
+        throw new IllegalArgumentException(UiText.text("请先填写所选服务的 API Key"));
+      }
+      final String targetUrl = baseUrl;
+      final String credential = resolvedKey;
+      int id = store.nextId();
+      JSONObject operation = registerOperation(id, "model", UiText.text("正在获取可用模型…"));
+      startWorker("agent-bridge-models-" + id, () -> {
+        try {
+          JSONArray models = modelClient.listModels(targetUrl, credential);
+          markOperation(id, "models", models);
+          markOperation(id, "baseUrl", targetUrl);
+          updateOperation(id, "succeeded", UiText.text("已获取可用模型"), "");
+        } catch (Exception error) {
+          String raw = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+          String safe = credential.isEmpty() ? raw : raw.replace(credential, "[密钥已隐藏]");
+          try { updateOperation(id, "failed", safe, ""); }
+          catch (Exception ignored) { }
+        }
+      });
+      return success(new JSONObject().put("operation", operation));
+    } catch (Exception error) {
+      return failure(error);
+    }
+  }
+
+  private static final Map<String, String> PROVIDER_KEY_URLS = Map.of(
+      "deepseek", "https://platform.deepseek.com/api_keys",
+      "kimi-code", "https://www.kimi.com/code",
+      "kimi-open", "https://platform.moonshot.cn/console/api-keys",
+      "bailian", "https://bailian.console.aliyun.com/",
+      "zhipu", "https://open.bigmodel.cn/usercenter/apikeys",
+      "volcengine", "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
+      "volcengine-plan", "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
+      "openai", "https://platform.openai.com/api-keys",
+      "gemini", "https://aistudio.google.com/apikey"
+  );
+
+  private static final Map<String, String> PROVIDER_BILLING_URLS = Map.of(
+      "deepseek", "https://platform.deepseek.com/top_up",
+      "kimi-open", "https://platform.moonshot.cn/console/pay",
+      "openai", "https://platform.openai.com/settings/organization/billing/overview"
+  );
+
+  public String openModelBillingPage(String providerKey) {
+    return openProviderPage(PROVIDER_BILLING_URLS, providerKey);
+  }
+
+  public String openModelKeyPage(String providerKey) {
+    return openProviderPage(PROVIDER_KEY_URLS, providerKey);
+  }
+
+  private String openProviderPage(Map<String, String> pages, String providerKey) {
+    try {
+      String url = pages.get(providerKey == null ? "" : providerKey.trim());
+      if (url == null) {
+        throw new IllegalArgumentException(UiText.text("未提供该服务的官方密钥页面"));
+      }
+      if (activity == null) {
+        throw new IllegalStateException(UiText.text("无法打开系统浏览器"));
+      }
+      android.content.Intent intent = new android.content.Intent(
+          android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url));
+      // Custom Tabs use the browser's login session. Never load a provider
+      // in the local WebView, which has access to the Javascript bridge.
+      android.os.Bundle extras = new android.os.Bundle();
+      extras.putBinder("android.support.customtabs.extra.SESSION", null);
+      intent.putExtras(extras);
+      intent.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", 0xff165b47);
+      intent.addCategory(android.content.Intent.CATEGORY_BROWSABLE);
+      activity.runOnUiThread(() -> {
+        try { activity.startActivity(intent); }
+        catch (RuntimeException unavailable) {
+          android.widget.Toast.makeText(activity, UiText.text("无法打开系统浏览器"),
+              android.widget.Toast.LENGTH_LONG).show();
+        }
+      });
+      return success(new JSONObject().put("url", url));
+    } catch (Exception error) {
+      return failure(error);
+    }
+  }
+
   public String saveVoiceService(String payload) {
     try {
       JSONObject input = new JSONObject(payload);
@@ -724,6 +690,11 @@ final class PhoneController {
     }
   }
 
+  public String setChatAppearance(boolean inChat) {
+    activity.setChatAppearance(inChat);
+    return success(new JSONObject());
+  }
+
   public String setConversationSpeaker(boolean speakerOn) {
     try {
       activity.setConversationSpeaker(speakerOn);
@@ -744,10 +715,6 @@ final class PhoneController {
 
   public String setTtsSettings(double rate, double pitch) {
     try {
-      if (!Double.isFinite(rate) || !Double.isFinite(pitch)
-          || rate < 0.1 || rate > 4.0 || pitch < 0.1 || pitch > 4.0) {
-        throw new IllegalArgumentException("Invalid speech rate or pitch");
-      }
       activity.setTtsSettings((float) rate, (float) pitch);
       return success(new JSONObject()
           .put("rate", rate)
@@ -766,10 +733,15 @@ final class PhoneController {
     }
   }
 
+  public String installSpeechData() {
+    activity.runOnUiThread(activity::installSpeechData);
+    return success(new JSONObject());
+  }
+
   public String getOfflineVoiceModelStatus() {
     try {
       OfflineSpeechModel model = OfflineSpeechModel.get(appContext);
-      return success(new JSONObject().put("state", model.state())
+      return success(new JSONObject().put("state", model.state()).put("bundled", model.bundled())
           .put("downloadedBytes", model.downloadedBytes()).put("totalBytes", OfflineSpeechModel.totalBytes()));
     } catch (Exception error) {
       return failure(new Exception(UiText.text("语音状态读取失败")));
@@ -1059,6 +1031,7 @@ final class PhoneController {
   private JSONObject publicStudioModel(JSONObject model) {
     JSONObject result = new JSONObject();
     try {
+      String apiKey = model.optString("apiKey");
       result.put("profileId", model.optString("profileId"))
           .put("name", model.optString("name", model.optString("modelId")))
           .put("favorite", model.optBoolean("favorite"))
@@ -1069,12 +1042,33 @@ final class PhoneController {
           .put("runtime", model.optString("runtime", "phone"))
           .put("piMachineId", model.optInt("piMachineId"))
           .put("piWorkerPath", model.optString("piWorkerPath"))
-          .put("hasApiKey", !model.optString("apiKey").isEmpty())
-          .put("source", model.optString("apiKey").isEmpty() ? "unconfigured" : "local");
+          .put("reasoningEffort", model.optString("reasoningEffort", "auto"))
+          .put("hasApiKey", !apiKey.isEmpty())
+          .put("apiKeyPreview", maskApiKey(apiKey))
+          .put("source", apiKey.isEmpty() ? "unconfigured" : "local");
     } catch (Exception ignored) {
       // The caller treats an empty object as an unconfigured model.
     }
     return result;
+  }
+
+  private static String maskApiKey(String key) {
+    if (key == null || key.isEmpty()) return "";
+    int[] points = key.codePoints().toArray();
+    int prefixLen = 0;
+    for (int i = 0; i < points.length && i < 8; i++) {
+      if (points[i] == '-' || points[i] == '_') {
+        if (i >= 1) prefixLen = i + 1;
+        break;
+      }
+    }
+    int bodyLen = points.length - prefixLen;
+    if (bodyLen < 17) return "••••••••";
+    StringBuilder out = new StringBuilder();
+    for (int i = 0; i < prefixLen + 5; i++) out.appendCodePoint(points[i]);
+    out.append("••••");
+    for (int i = points.length - 4; i < points.length; i++) out.appendCodePoint(points[i]);
+    return out.toString();
   }
 
   private String piButlerReply(JSONObject model, String value, JSONObject snapshot, int taskId,

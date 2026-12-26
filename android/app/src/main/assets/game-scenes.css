@@ -10,7 +10,10 @@
 #backgroundState { display: none; }
 #openAppearance { position: relative; }
 #openAppearance.jobsPending::after { content: attr(data-jobs); position: absolute; top: 1px; right: 0; min-width: 15px; padding: 1px 3px; border-radius: 5px; background: #ffe4af; color: #663c14; font-size: 11px; font-weight: 700; }
-#cloudState { max-width: 60px; min-height: 44px; padding: 0 5px; font-size: 11px; background: transparent; }
+#cloudState {
+  max-width: clamp(84px, 24vw, 108px); min-height: 44px; padding: 0 4px;
+  font-size: 13px; line-height: 1.3; white-space: normal; background: transparent;
+}
 .summary { margin: 12px 0 0; padding: 12px 14px; background: #e5eddf; color: var(--ink); }
 body[data-view="offices"] .summary.emptyTown { display: none; }
 .townScene { display: none; }
@@ -18,7 +21,13 @@ body[data-view="offices"] .summary.emptyTown { display: none; }
 .summaryMain strong { font-size: 18px; font-weight: 700; }
 #attentionCount { padding: 0 12px; min-height: 44px; color: #663c14; background: #ffe4a8; border-radius: 5px; font-size: 14px; }
 #attentionCount:disabled { color: var(--muted); background: #d8e3d1; }
-#networkLine { margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+#networkLine { margin: 0 auto 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+body[data-view="offices"] .summary { margin: 8px 12px 0; padding: 0; background: transparent; }
+body[data-view="offices"] .summaryMain { flex-wrap: nowrap; min-height: 44px; gap: 10px; }
+body[data-view="offices"] #taskCount { font-size: 17px; }
+body[data-view="offices"] #attentionCount { border-radius: 10px; }
+body[data-view="offices"] #attentionCount:disabled { background: transparent; padding-inline: 4px; }
+body[data-view="offices"] #main { padding-top: 6px; }
 #main { padding: 12px; }
 #offices { gap: 12px; }
 .tabs { position: fixed; z-index: 21; left: 50%; bottom: 0; top: auto; width: 100%; max-width: 640px; height: var(--game-nav-height); margin: 0; padding: 5px 8px calc(5px + env(safe-area-inset-bottom)); border-radius: 0; border-top: 1px solid var(--line); background: var(--surface); transform: translateX(-50%); }
@@ -52,10 +61,10 @@ body[data-view="offices"] .summary.emptyTown { display: none; }
 .gameSpriteFallback { position: relative; background-image: none; }
 .gameSpriteFallback .pixelAvatar { width: 86%; height: 86%; bottom: 3px; }
 .gameOffice .employeeInfo { flex: 1; min-width: 0; padding: 10px 8px; border: 1px solid #9b8057; border-radius: 5px; color: #173e38; background: #fff9e9; text-align: left; box-shadow: 0 3px 6px rgba(70,43,20,.2); }
-.gameOffice .employeeName { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 15px; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+.gameOffice .employeeName { text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 15px; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
 .gameOffice .employeePreview { margin-top: 8px; }
 .gameOffice .employeePreviewLabel { color: #5e4f38; font-size: 13px; }
-.gameOffice .employeeSub { -webkit-line-clamp: 3; font-size: 14px; color: #3d5148; line-height: 1.65; }
+.gameOffice .employeeSub { text-wrap: pretty; -webkit-line-clamp: 3; font-size: 14px; color: #3d5148; line-height: 1.65; }
 .gameOffice .stateChip { display: block; margin-top: 6px; padding: 4px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; white-space: normal; }
 .gameOffice .employeeOpen { display: none; }
 .gameOffice .employeeBubble { position: absolute; z-index: 1; top: 4px; bottom: auto; left: 50%; max-width: 96%; padding: 4px 7px; background: #ffe0a1; border: 1px solid #8b5419; color: #663c14; font-size: 11px; box-shadow: none; animation: none; }
@@ -76,6 +85,34 @@ body:not([data-view="offices"]) #openTownButler { display: none; }
 .townButlerText strong { font-size: 16px; color: #fff9e9; }
 .townButlerText > span { font-size: 14px; color: #dfeddf; }
 .townButler > .uiIcon { color: #fff9e9; }
+/* Pairing keeps its full instructions on first launch. Established towns need
+   room to see the first employee and task before scrolling. */
+.connectorEntryCompact, body:not([data-view="offices"]) .townEntries { display: none; }
+.townEntries.hasOffice {
+  display: grid; grid-template-columns: clamp(94px, 29%, 134px) minmax(0,1fr);
+  gap: 9px; margin: 12px 12px 0;
+}
+.townEntries.hasOffice .connectorEntry, .townEntries.hasOffice #openTownButler {
+  width: 100%; min-width: 0; margin: 0;
+}
+.townEntries.hasOffice #openConnector {
+  display: grid; place-content: center; justify-items: center;
+  gap: 5px; height: 100%; min-height: 74px; padding: 6px; border-radius: 12px; border-color: var(--line);
+}
+.townEntries.hasOffice .connectorEntryIcon { width: 24px; height: 24px; }
+.townEntries.hasOffice .connectorEntryCompact { display: block; font-size: 14px; font-weight: 600; line-height: 1.35; }
+.townEntries.hasOffice :is(.connectorEntryText, #openConnector > .uiIcon:last-child) { display: none; }
+.townEntries.hasOffice #openTownButler { border-radius: 12px; gap: 8px; padding: 5px 10px; }
+.townEntries.hasOffice .townButlerAvatar { flex: 0 0 62px; width: 62px; height: 62px; }
+.townEntries.hasOffice .townButlerText { text-align: left; overflow-wrap: anywhere; }
+@media (max-width: 379px) {
+  .townEntries.hasOffice #openTownButler { gap: 6px; padding-inline: 8px; }
+  .townEntries.hasOffice .townButlerAvatar { width: 52px; height: 52px; flex-basis: 52px; }
+  .townEntries.hasOffice .townButler > .uiIcon { display: none; }
+}
+@media (max-width: 480px) {
+  html:lang(en) .townEntries.hasOffice .townButlerText > span { display: none; }
+}
 .sceneAttention { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 10px 12px; color: #663c14; background: #ffe4af; border: 1px solid #d0a457; border-radius: 6px; text-align: left; overflow-wrap: anywhere; }
 .empty { min-height: 380px; padding: 42px 22px; border: 0; border-radius: 6px; background: linear-gradient(rgba(255,250,235,.82),rgba(255,250,235,.82)), url('game-art/floor-room.png') center / cover; }
 .empty .emptyAvatar { width: 132px; height: 132px; margin-bottom: 8px; border-radius: 0; background: url('game-art/employee-sprites.png') 100% 0 / 300% 200% no-repeat; }
@@ -136,7 +173,18 @@ body[data-view="butler"] .app { padding-bottom: calc(var(--dock-height,180px) + 
 .empty .emptyAdvancedHint { margin-top: 20px; }
 select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (hover:hover) { .butlerHeroHeader .smallAction:hover, .butlerHeroHeader .callToggle:hover { background: #216b53; color: #fffaf0; } .sceneOption:hover { background: #e7efdf; } .gameOffice .employee:hover { background: rgba(255,244,212,.18); } }
-@media (max-width:350px) { .topbar { padding: 7px 8px; } .topbar h1 { font-size: 18px; } .brandMark { width: 26px; height: 26px; } #cloudState { max-width: 52px; font-size: 11px; } #main { padding: 8px; } .gameOffice .officeHeader { grid-template-columns: 1fr; } .gameOffice .officeHeader > .officeActions { justify-content: flex-start; } .sceneOption { grid-template-columns: 64px minmax(0,1fr) 16px; gap: 9px; } .sceneThumb { width: 64px; height: 70px; } }
+@media (max-width:350px) {
+  .topbar { padding: 7px 8px; }
+  .topbar h1 { font-size: 18px; }
+  .brandMark { width: 26px; height: 26px; }
+  html:lang(en) .topbar h1 { font-size: 16px; }
+  #main { padding: 8px; }
+  .gameOffice .officeHeader { padding: 8px; gap: 6px; }
+  .gameOffice .officeHeader .smallAction { padding-inline: 7px; }
+  .gameOffice .officeTitle h2 { font-size: 15px; }
+  .sceneOption { grid-template-columns: 64px minmax(0,1fr) 16px; gap: 9px; }
+  .sceneThumb { width: 64px; height: 70px; }
+}
 @media (max-height:550px) { body[data-view="butler"] .tabs { height: calc(58px + env(safe-area-inset-bottom)); } body[data-view="butler"] { --game-nav-height: calc(58px + env(safe-area-inset-bottom)); } body[data-view="butler"] #main { padding-top: 0; } .tab { min-height: 48px; } }
 @media (max-height:550px) {
   body[data-scene="workstations"][data-view="offices"] { --game-nav-height: calc(58px + env(safe-area-inset-bottom)); }

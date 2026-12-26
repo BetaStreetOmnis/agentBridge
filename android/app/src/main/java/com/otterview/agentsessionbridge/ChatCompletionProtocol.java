@@ -104,17 +104,118 @@ final class ChatCompletionProtocol {
     } catch (Exception ignored) { return false; }
   }
 
+  static String normalizeReasoningEffort(String value) {
+    String clean = value == null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
+    if (clean.isEmpty() || "auto".equals(clean)) return "auto";
+    if ("off".equals(clean) || "low".equals(clean) || "medium".equals(clean) || "high".equals(clean)) {
+      return clean;
+    }
+    throw new IllegalArgumentException(UiText.text("不支持的思考强度"));
+  }
+
+  private static boolean hostEquals(JSONObject model, String expectedHost) {
+    try {
+      return expectedHost.equalsIgnoreCase(new URL(model.optString("baseUrl")).getHost());
+    } catch (Exception ignored) {
+      return false;
+    }
+  }
+
+  static boolean isDeepSeek(JSONObject model) {
+    String id = model.optString("modelId").toLowerCase(java.util.Locale.ROOT);
+    return id.startsWith("deepseek") || hostEquals(model, "api.deepseek.com");
+  }
+
+  static boolean isZhipu(JSONObject model) {
+    String id = model.optString("modelId").toLowerCase(java.util.Locale.ROOT);
+    return id.startsWith("glm-") || hostEquals(model, "open.bigmodel.cn");
+  }
+
   static void applyRequestOptions(JSONObject request, JSONObject model) throws Exception {
     String id = model.optString("modelId").toLowerCase(java.util.Locale.ROOT);
+    String effort = normalizeReasoningEffort(model.optString("reasoningEffort", "auto"));
     if (kimiK3(model)) {
       request.remove("temperature");
       request.remove("max_tokens");
-      request.put("max_completion_tokens", 8192).put("reasoning_effort", "low");
-    } else if (id.startsWith("kimi-")) {
-      request.remove("temperature");
-      if (id.startsWith("kimi-k2.6")) request.put("thinking", new JSONObject().put("type", "disabled"));
+      request.put("max_completion_tokens", 8192);
+      if ("off".equals(effort)) {
+        request.put("thinking", new JSONObject().put("type", "disabled"));
+      } else {
+        request.put("reasoning_effort", "auto".equals(effort) ? "low" : effort);
+      }
+      return;
     }
-    if (model.optString("baseUrl").contains("dashscope.aliyuncs.com")) request.put("enable_thinking", false);
+    if (id.startsWith("kimi-")) {
+      request.remove("temperature");
+      if ("auto".equals(effort)) {
+        if (id.startsWith("kimi-k2.6")) request.put("thinking", new JSONObject().put("type", "disabled"));
+      } else if ("off".equals(effort)) {
+        request.put("thinking", new JSONObject().put("type", "disabled"));
+      } else {
+        request.put("thinking", new JSONObject().put("type", "enabled"))
+            .put("reasoning_effort", effort)
+            .put("max_tokens", 8192);
+      }
+    } else if (model.optString("baseUrl").contains("dashscope.aliyuncs.com")) {
+      if ("auto".equals(effort) || "off".equals(effort)) {
+        request.put("enable_thinking", false);
+      } else {
+        request.put("enable_thinking", true).put("max_tokens", 8192);
+      }
+    } else if (isDeepSeek(model)) {
+      if ("off".equals(effort)) {
+        request.put("thinking", new JSONObject().put("type", "disabled"));
+      } else if (!"auto".equals(effort)) {
+        request.put("thinking", new JSONObject().put("type", "enabled"))
+            .put("reasoning_effort", effort)
+            .put("max_tokens", 8192);
+        if (id.contains("reasoner")) request.remove("temperature");
+      }
+    } else if (isZhipu(model)) {
+      if ("off".equals(effort)) {
+        request.put("thinking", new JSONObject().put("type", "disabled"));
+      } else if (!"auto".equals(effort)) {
+        request.put("thinking", new JSONObject().put("type", "enabled")).put("max_tokens", 8192);
+      }
+    } else {
+      if ("off".equals(effort)) {
+        request.put("reasoning_effort", "none");
+      } else if (!"auto".equals(effort)) {
+        request.put("reasoning_effort", effort).put("max_tokens", 8192);
+      }
+    }
+  }
+
+  static JSONArray parseModelList(String body) throws Exception {
+    JSONObject parsed = new JSONObject(body);
+    JSONArray source = parsed.optJSONArray("data");
+    if (source == null) source = parsed.optJSONArray("models");
+    if (source == null) {
+      throw new IllegalStateException(UiText.text("该接口未返回标准模型列表，请手动填写模型名称"));
+    }
+    java.util.TreeSet<String> ids = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    for (int i = 0; i < source.length(); i++) {
+      Object entry = source.get(i);
+      String raw = "";
+      if (entry instanceof String) {
+        raw = (String) entry;
+      } else if (entry instanceof JSONObject) {
+        JSONObject item = (JSONObject) entry;
+        raw = item.optString("id", "");
+        if (raw.isEmpty()) raw = item.optString("name", "");
+      }
+      String clean = raw == null ? "" : raw.trim();
+      if (clean.startsWith("models/")) clean = clean.substring("models/".length());
+      if (clean.isEmpty() || clean.length() > 160 || clean.indexOf('\n') >= 0 || clean.indexOf('\r') >= 0) continue;
+      ids.add(clean);
+      if (ids.size() >= 200) break;
+    }
+    if (ids.isEmpty()) {
+      throw new IllegalStateException(UiText.text("该接口未返回标准模型列表，请手动填写模型名称"));
+    }
+    JSONArray result = new JSONArray();
+    for (String id : ids) result.put(id);
+    return result;
   }
 
 }

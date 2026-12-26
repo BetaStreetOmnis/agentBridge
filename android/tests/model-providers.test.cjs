@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {presets,brands,detect,parseModelConfig}=require('../app/src/main/assets/model-providers.js');
+const {presets,brands,detect,defaultProfileName,parseModelConfig}=require('../app/src/main/assets/model-providers.js');
 
 test('model service presets expose eight brands and distinguish membership credentials',()=>{
   assert.equal(brands.length,8);
@@ -8,9 +8,12 @@ test('model service presets expose eight brands and distinguish membership crede
   for(const [key,preset] of Object.entries(presets)) {
     if(key==='custom')continue;
     assert.equal(new URL(preset.baseUrl).protocol,'https:');
+    assert.equal(new URL(preset.keyUrl).protocol,'https:');
     assert.equal(preset.apiKey,undefined);
     assert.equal(detect(preset.baseUrl+'/chat/completions/'),key);
   }
+  assert.equal(defaultProfileName('deepseek','https://api.deepseek.com/v1','deepseek-chat'),'DeepSeek · deepseek-chat');
+  assert.equal(defaultProfileName('custom','https://gateway.example/v1','my-model'),'gateway.example · my-model');
   assert.notEqual(presets['kimi-code'].baseUrl,presets['kimi-open'].baseUrl);
   assert.notEqual(presets.volcengine.baseUrl,presets['volcengine-plan'].baseUrl);
   assert.equal(detect('https://api.kimi.com/coding/v1/'),'kimi-code');

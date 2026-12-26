@@ -24,6 +24,14 @@ if (!(connectorMonitorAB in ['none', 'on', 'off'])) {
   throw new GradleException('connectorMonitorAB must be none, on or off')
 }
 
+// Optional per-ABI split APKs (-PsplitAbis=true) for minimal single-ABI release downloads.
+// When false (default), release builds still strip x86/x86_64 emulator ABIs via ndk.abiFilters.
+def splitAbisRaw = providers.gradleProperty('splitAbis').getOrElse('false')
+if (!(splitAbisRaw in ['true', 'false'])) {
+  throw new GradleException('splitAbis must be true or false')
+}
+def splitAbis = splitAbisRaw == 'true'
+
 android {
   namespace 'com.otterview.agentsessionbridge'
   compileSdk 35
@@ -38,18 +46,35 @@ android {
     buildConfigField 'boolean', 'CONNECTOR_MONITOR_OFF', 'false'
   }
   buildFeatures { buildConfig true }
-  flavorDimensions 'language'
+  flavorDimensions 'language', 'edition'
   productFlavors {
     zh {
       dimension 'language'
       buildConfigField 'String', 'APP_LANGUAGE', '"zh-CN"'
-      resValue 'string', 'app_name', '办公小镇'
     }
     en {
       dimension 'language'
       applicationIdSuffix '.en'
       buildConfigField 'String', 'APP_LANGUAGE', '"en"'
-      resValue 'string', 'app_name', 'Office Town'
+    }
+    core {
+      dimension 'edition'
+      buildConfigField 'boolean', 'LAB_EDITION', 'false'
+    }
+    lab {
+      dimension 'edition'
+      applicationIdSuffix '.lab'
+      buildConfigField 'boolean', 'LAB_EDITION', 'true'
+    }
+  }
+  if (splitAbis) {
+    splits {
+      abi {
+        enable true
+        reset()
+        include 'arm64-v8a', 'armeabi-v7a'
+        universalApk false
+      }
     }
   }
   if (hasReleaseSigning) {
@@ -69,6 +94,14 @@ android {
       buildConfigField 'boolean', 'CONNECTOR_MONITOR_OFF', connectorMonitorAB == 'off' ? 'true' : 'false'
     }
     release {
+      minifyEnabled true
+      shrinkResources true
+      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+      if (!splitAbis) {
+        ndk {
+          abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+      }
       if (hasReleaseSigning) {
         signingConfig signingConfigs.release
       }
@@ -99,7 +132,3 @@ dependencies {
 }
 
 apply from: rootProject.file('sherpa-offline.gradle')
-// Native Java regression harnesses use the exact runtime artifacts resolved by Android.
-tasks.register('prepareNativeTestDependencies') {
-  doLast { configurations.getByName('zhDebugRuntimeClasspath').files }
-}

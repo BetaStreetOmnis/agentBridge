@@ -24,6 +24,7 @@
   const pending=!!publicState.pending,paired=!!publicState.paired&&!pending;
   const entryTitle=t(paired?'查看电脑会话':pending?'确认电脑配对':'扫码连接电脑');
   $('connectorEntryTitle').textContent=entryTitle;
+  $('connectorEntryCompact').textContent=t(paired?'会话列表':pending?'确认配对':'扫码配对');
   $('openConnector').setAttribute('aria-label',entryTitle);
   $('connectorEntryDescription').textContent=paired?(publicState.computer?.name||t('已配对电脑')):t(pending?'请在电脑允许连接':'在手机查看和回复电脑会话');
   $('connectorComputer').textContent=pending?t('请在电脑允许连接'):paired?(publicState.computer?.name||t('已配对电脑')):t('先在电脑打开二维码');

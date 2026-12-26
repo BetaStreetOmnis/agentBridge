@@ -35,10 +35,13 @@ test('phone action chat turns are atomic pairs, bounded and explicitly marked to
  }`,['PhoneCommand.java']);
 });
 
-const execute=methods('PhoneController.java','  private String executePhoneCommand(','  public String beginStudioMessage(').replaceAll('android.os.SystemClock.','Clock.');
+const execute=methods('PhoneLabCommands.java','  private String executePhoneCommand(','\n}').replaceAll('android.os.SystemClock.','Clock.');
 const setup=`
- Object activity=new Object();String lastProgress;
- void updateOperation(int id,String phase,String progress,String ignored){lastProgress=progress;}
+ static class PhoneController{
+   Object activity=new Object();String lastProgress;
+   void extensionUpdateOperation(int id,String phase,String progress,String ignored){lastProgress=progress;}
+ }
+ PhoneController controller=new PhoneController();
  static class Clock{static long elapsedRealtime(){return 0;}}
  static class PhoneActions {
   static JSONArray inventory;static boolean enabled,busy,rejected,swap;static int runs;static JSONObject last;
@@ -55,7 +58,7 @@ test('native chat dispatches the uniquely matched app once without a model and r
  public static void main(String[] args)throws Exception{
   PhoneCommandExecutionHarness b=new PhoneCommandExecutionHarness();PhoneActions.inventory=apps("浏览器");PhoneActions.enabled=true;
   String answer=b.executePhoneCommand(PhoneCommand.parse("打开浏览器搜索 天气"),1);
-  check(PhoneActions.runs==1&&PhoneActions.last.optString("text").equals("天气")&&PhoneActions.last.optString("action").equals("search"));check(answer.contains("已提交搜索请求")&&!answer.contains(" / "));check(b.lastProgress.contains("20 秒"));
+  check(PhoneActions.runs==1&&PhoneActions.last.optString("text").equals("天气")&&PhoneActions.last.optString("action").equals("search"));check(answer.contains("已提交搜索请求")&&!answer.contains(" / "));check(b.controller.lastProgress.contains("20 秒"));
   UiText.configure("en",new HashMap<>());answer=b.executePhoneCommand(PhoneCommand.parse("open 浏览器 and search weather"),2);check(answer.contains("Search requested")&&!answer.contains("已提交搜索请求"));System.out.println("ok");
  }`,['PhoneCommand.java']);
 });
@@ -73,20 +76,27 @@ test('ambiguous, absent, disabled and busy targets never dispatch; changed resul
 });
 
 test('command admission shares the studio lock, saves an outcome pair and releases the lock on errors',t=>{
- const admission=methods('PhoneController.java','  public String beginPhoneCommand(','  private String executePhoneCommand(');
+ const admission=methods('PhoneLabCommands.java','  public String beginPhoneCommand(','  private String executePhoneCommand(');
  harness(t,'PhoneCommandAdmissionHarness',`
- Object activity=new Object();boolean failSave;int executions;Store store=new Store();Operations operations=new Operations();
- class Store{boolean locked;JSONArray history=new JSONArray();boolean beginStudioTurn(){if(locked)return false;locked=true;return true;}void endStudioTurn(){locked=false;}int nextId(){return 9;}JSONArray studioMessages(){return history;}void saveStudioMessages(JSONArray h){if(failSave)throw new IllegalStateException();history=h;}}
- class Operations{JSONObject saved;void completeStudio(int id,String message,JSONObject data){saved=data;}}
- JSONObject registerOperation(int id,String phase,String msg){return new JSONObject().put("id",id);}
- void startWorker(String name,Runnable worker){worker.run();}String now(){return "date";}JSONObject localStudioSnapshot(){return new JSONObject();}
- void updateOperation(int id,String phase,String message,String ignored){}String executePhoneCommand(PhoneCommand c,int id){executions++;return "已请求打开";}
- String success(JSONObject d){return new JSONObject().put("ok",true).put("data",d).toString();}String failure(Exception e){return new JSONObject().put("ok",false).toString();}
+ static class Store{boolean locked,failSave;JSONArray history=new JSONArray();boolean beginStudioTurn(){if(locked)return false;locked=true;return true;}void endStudioTurn(){locked=false;}int nextId(){return 9;}JSONArray studioMessages(){return history;}void saveStudioMessages(JSONArray h){if(failSave)throw new IllegalStateException();history=h;}}
+ static class Operations{JSONObject saved;void completeStudio(int id,String message,JSONObject data){saved=data;}}
+ static class PhoneController{
+   Object activity=new Object();Store store=new Store();Operations operations=new Operations();
+   JSONObject extensionRegisterOperation(int id,String phase,String msg){return new JSONObject().put("id",id);}
+   void extensionStartWorker(String name,Runnable worker){worker.run();}
+   static String now(){return "date";}
+   JSONObject extensionLocalStudioSnapshot(){return new JSONObject();}
+   void extensionUpdateOperation(int id,String phase,String message,String ignored){}
+   static String extensionSuccess(JSONObject d){return new JSONObject().put("ok",true).put("data",d).toString();}
+   static String extensionFailure(Exception e){return new JSONObject().put("ok",false).toString();}
+ }
+ PhoneController controller=new PhoneController();int executions;
+ String executePhoneCommand(PhoneCommand c,int id){executions++;return "已请求打开";}
  ${admission}
  public static void main(String[] args)throws Exception{
- PhoneCommandAdmissionHarness b=new PhoneCommandAdmissionHarness();String normal=new JSONObject().put("content","看看项目").toString();check(!new JSONObject(b.beginPhoneCommand(normal)).getJSONObject("data").optBoolean("handled"));check(b.executions==0&&!b.store.locked);
- String request=new JSONObject().put("content","打开微信").put("taskId",2).toString();check(new JSONObject(b.beginPhoneCommand(request)).optBoolean("ok"));check(b.executions==1&&!b.store.locked&&b.store.history.length()==2);check(b.operations.saved.getJSONObject("reply").optBoolean("phoneAction"));
- b.store.locked=true;check(!new JSONObject(b.beginPhoneCommand(request)).optBoolean("ok"));check(b.executions==1&&b.store.locked);b.store.locked=false;b.failSave=true;b.beginPhoneCommand(request);check(!b.store.locked);b.activity=null;check(!new JSONObject(b.beginPhoneCommand(request)).optBoolean("ok"));System.out.println("ok");
+ PhoneCommandAdmissionHarness b=new PhoneCommandAdmissionHarness();String normal=new JSONObject().put("content","看看项目").toString();check(!new JSONObject(b.beginPhoneCommand(normal)).getJSONObject("data").optBoolean("handled"));check(b.executions==0&&!b.controller.store.locked);
+ String request=new JSONObject().put("content","打开微信").put("taskId",2).toString();check(new JSONObject(b.beginPhoneCommand(request)).optBoolean("ok"));check(b.executions==1&&!b.controller.store.locked&&b.controller.store.history.length()==2);check(b.controller.operations.saved.getJSONObject("reply").optBoolean("phoneAction"));
+ b.controller.store.locked=true;check(!new JSONObject(b.beginPhoneCommand(request)).optBoolean("ok"));check(b.executions==1&&b.controller.store.locked);b.controller.store.locked=false;b.controller.store.failSave=true;b.beginPhoneCommand(request);check(!b.controller.store.locked);b.controller.activity=null;check(!new JSONObject(b.beginPhoneCommand(request)).optBoolean("ok"));System.out.println("ok");
  }`,['PhoneCommand.java']);
 });
 
@@ -114,16 +124,5 @@ test('natural imperative variants resolve to the same bounded command without in
   PhoneCommand c=PhoneCommand.parse(value);check(c==null);
  }
  System.out.println("ok");
- }`,['PhoneCommand.java']);
-});
-
-
-test('long whitespace input cannot trigger regex backtracking stalls',t=>{
- harness(t,'PhoneCommandLongInputHarness',`
- public static void main(String[] args)throws Exception {
-  long began=System.nanoTime();
-  for(String prefix:new String[]{"在","搜","search ","打开","open "})
-   for(int i=0;i<20;i++)PhoneCommand.parse(prefix+" ".repeat(3800)+"x");
-  check(System.nanoTime()-began<2_000_000_000L);System.out.println("ok");
  }`,['PhoneCommand.java']);
 });

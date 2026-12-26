@@ -1,9 +1,9 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs'),path=require('node:path');const{chromium,webkit}=require('playwright');const assets=path.resolve(__dirname,'../app/src/main/assets');
 async function open(t,language='zh-CN',pairing=false,v2=false,healthOnline=true,fakeClock=false,fixtureOptions={}){const browser=await (process.env.BROWSER==='webkit'?webkit:chromium).launch({headless:true,...(process.env.PLAYWRIGHT_WEBKIT_EXECUTABLE&&process.env.BROWSER==='webkit'?{executablePath:process.env.PLAYWRIGHT_WEBKIT_EXECUTABLE}:{})});t.after(()=>browser.close());const page=await browser.newPage({viewport:{width:363,height:800},isMobile:true,hasTouch:true});if(fakeClock)await page.clock.install();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.route('http://phone.test/**',route=>{let name=new URL(route.request().url()).pathname.slice(1)||'phone.html';const file=name==='language.js'&&language==='en'?path.resolve(assets,'../../en/assets/language.js'):path.join(assets,name);return route.fulfill({body:fs.readFileSync(file),contentType:name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':name.endsWith('.svg')?'image/svg+xml':'text/html'});});
  await page.addInitScript(({pairing,v2,healthOnline,fixtureOptions})=>{
-  const ok=data=>JSON.stringify({ok:true,data});window.AgentBridge={state:()=>ok({machines:[],tasks:[],deletedTasks:[]}),studioOverview:()=>ok({model:{ready:!!fixtureOptions.modelReady},modelSettings:{enabled:false},machines:[],tasks:[],memories:[],messages:[],report:{completed:[],ongoing:[],suggestions:[]},reportHistory:[]}),getTtsStatus:()=>ok({recognitionAvailable:true,ready:true}),startConversationAudio:()=>{window.callStarts=(window.callStarts||0)+1;return ok({});},stopConversationAudio:()=>ok({})};
+  const ok=data=>JSON.stringify({ok:true,data});window.AgentBridge={state:()=>ok({machines:[],tasks:[],deletedTasks:[]}),studioOverview:()=>ok({model:{ready:!!fixtureOptions.modelReady},modelSettings:{enabled:false},machines:[],tasks:[],memories:[],messages:fixtureOptions.phoneMessages||[],report:{completed:[],ongoing:[],suggestions:[]},reportHistory:[]}),getTtsStatus:()=>ok({recognitionAvailable:true,ready:true}),startConversationAudio:()=>{window.callStarts=(window.callStarts||0)+1;return ok({});},stopConversationAudio:()=>ok({})};
   const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222',op='33333333-3333-4333-8333-333333333333';let seq=0,failed=false;const jobs=new Map();window.connectorCalls=[];window.approve=false;window.operationDone=false;window.healthOnline=healthOnline;window.connectionFixture={kind:"webrtc",state:"connecting",path:"unknown"};
-  let state={paired:!pairing,pending:false,computer:{id:'computer-fixture',name:'Fixture Mac'},endpoint:'https://127.0.0.1:7446',usbDevelopment:!v2,transport:v2?"webrtc":"https",pendingRequests:[]};
+  let state={paired:!pairing,pending:false,computer:{id:'computer-fixture',name:fixtureOptions.computerName||'Fixture Mac'},endpoint:'https://127.0.0.1:7446',usbDevelopment:!v2,transport:v2?"webrtc":"https",pendingRequests:[]};
   window.switchComputer=id=>{state.computer={...state.computer,id};};
   window.seedPending=()=>{state.pendingRequests=[{computerId:state.computer.id,sessionId:id,requestId:'44444444-4444-4444-8444-444444444444',operationId:op,status:'running',text:'Preserved pending reply'}];};
   const session={id,title:'Fixture Codex session',agent:'codex',projectPath:'/fixture/project',status:'idle',canReply:true};if(fixtureOptions.twoReplyable)window.sharedSessions=[session,{...session,id:other,title:'Second assistant'}];
@@ -17,12 +17,17 @@ async function open(t,language='zh-CN',pairing=false,v2=false,healthOnline=true,
    if(action==='status'&&window.restoreNativeOnHealth&&window.healthOnline)window.connectionFixture={kind:'webrtc',state:'connected',path:'relay'};
    if(action==='status')data={computer:state.computer,online:window.healthOnline,capabilities:['codex.sessions.read','codex.sessions.reply']};
    if(action==='sessions')data={sessions:window.emptySessions?[]:(window.sharedSessions||[session,{...session,id:other,title:'Running session',canReply:false,status:'running'}]),hasMore:true};
-   if(action==='session')data={session:window.sharedSessions?.find(item=>item.id===args.sessionId)||(args.sessionId===id?session:{...session,id:other,title:'Running session',canReply:false,status:'running'}),messages:[{id:'m1',role:'assistant',text:'Exact original <img src=bad> output'}],hasMore:false};
+   if(action==='session')data={session:window.sharedSessions?.find(item=>item.id===args.sessionId)||(args.sessionId===id?session:{...session,id:other,title:'Running session',canReply:false,status:'running'}),messages:window.fixtureMessages||[{id:'m1',role:'assistant',text:'Exact original <img src=bad> output'}],hasMore:false};
    if(action==='send'){state.pendingRequests=[{...args,status:'unknown'}];if(!failed){failed=true;const n=++seq;jobs.set(n,{state:'done',result:{ok:false,error:'fixture connection lost'}});return JSON.stringify({ok:true,id:n});}data={operation:{id:op,sessionId:id,status:'queued'}};state.pendingRequests=[{...args,operationId:op,status:'queued'}];}
    if(action==='operation'){data={operation:{id:op,sessionId:id,status:window.operationDone?'completed':'running'}};if(window.operationDone)state.pendingRequests=[];}
    if(action==='forget')data=state={paired:false,pending:false};
    const n=++seq;jobs.set(n,{state:'done',result:{ok:true,data:structuredClone(data)}});return JSON.stringify({ok:true,id:n});},result:n=>{const value=jobs.get(n);if(window.holdOperation&&value?.result?.data?.operation||window.holdSetting&&value?.result?.data?.networkCompatibility!==undefined)return JSON.stringify({state:'running'});jobs.delete(n);return JSON.stringify(value||{state:'missing'});}};
  },{pairing,v2,healthOnline,fixtureOptions});await page.goto('http://phone.test/phone.html');await page.locator('#busy').waitFor({state:'hidden'});return page;}
+async function chooseAssistant(page,label) {
+ await page.locator('#butlerAssistantPicker').click();
+ await page.locator('#butlerAssistantList .assistantChoice').filter({hasText:label}).click();
+ await page.locator('#butlerAssistantDialog').waitFor({state:'hidden'});
+}
 for(const language of ['zh-CN','en'])test(`connector approval and public sessions ${language}`,async t=>{const page=await open(t,language,true);await page.locator('#openConnector').click();await page.locator('#connectorScan').click();await page.waitForFunction(()=>document.getElementById('connectorStatus').textContent.includes('permission')||document.getElementById('connectorStatus').textContent.includes('权限'));await page.locator('#connectorSettings > summary').click();await page.locator('#connectorImport summary').click();await page.locator('#connectorUri').fill('agentbridge://pair?fixture-secret');await page.locator('#connectorImportButton').click();await page.locator('#connectorPairCode').waitFor({state:'visible'});assert.equal(await page.locator('#connectorUri').inputValue(),'');assert.match(await page.locator('#connectorPairCode').innerText(),/123456/);assert.equal(await page.locator('#connectorSessions button').count(),0,'no access before desktop approval');await page.evaluate(()=>window.approve=true);await page.locator('#connectorSessions button').first().waitFor();assert.match(await page.locator('#connectorSessions button').first().innerText(),/空闲.*可回复|Idle.*Reply available/);assert.match(await page.locator('#connectorSessions button').nth(1).innerText(),/运行中.*只读|Running.*Read only/);assert.match(await page.locator('#connectorCount').innerText(),/记录已截断|Records are truncated/);await page.locator('#connectorSessions button').first().click();await page.getByText('Exact original <img src=bad> output',{exact:true}).waitFor();assert.equal(await page.locator('#connectorMessages img').count(),0);assert.match(await page.locator('#connectorDiagnostics').textContent(),/USB/);assert.equal(await page.locator('#connectorGuide').isVisible(),false);if(process.env.CONNECTOR_ARTIFACT_DIR&&language==='zh-CN'){fs.mkdirSync(process.env.CONNECTOR_ARTIFACT_DIR,{recursive:true});for(const width of [363,430]){await page.setViewportSize({width,height:900});await page.screenshot({path:path.join(process.env.CONNECTOR_ARTIFACT_DIR,`connector-${width}.png`)});}}assert.equal(await page.locator('#connectorSheet [type=hidden]').count(),0);await page.locator('#connectorSessions button').nth(1).click();assert.equal(await page.locator('#connectorSend').isDisabled(),true);assert.ok(await page.locator('#connectorBackdrop').evaluate(e=>e.scrollWidth<=e.clientWidth+1));await page.locator('[data-close=connectorBackdrop]').click();assert.equal(await page.locator('#connectorBackdrop').isVisible(),false);assert.equal(await page.locator('#openConnector').isVisible(),true);});
 test('unknown sends retry the exact UUID/body and operation completion stays separate from task completion',async t=>{const page=await open(t);await page.locator('#openConnector').click();await page.locator('#connectorSessions button').first().click();await page.locator('#connectorReply').fill('Reply to the selected fixture only');await page.locator('#connectorSend').click();await page.getByText('fixture connection lost',{exact:true}).waitFor();assert.match(await page.locator('#connectorOperation').innerText(),/结果未知/);await page.locator('#connectorRefresh').click();await page.locator('#connectorSend').waitFor({state:'visible'});await page.waitForFunction(()=>!document.getElementById('connectorSend').disabled);await page.locator('#connectorSend').click();await page.waitForFunction(()=>window.connectorCalls.filter(c=>c.action==='send').length===2);const sends=await page.evaluate(()=>window.connectorCalls.filter(c=>c.action==='send').map(c=>c.args));assert.deepEqual(sends[0],sends[1]);assert.match(sends[0].requestId,/^[a-f0-9-]{36}$/);assert.equal(sends[0].computerId,'computer-fixture');await page.evaluate(()=>window.operationDone=true);await page.waitForFunction(()=>document.getElementById('connectorOperation').textContent.includes('不代表整体任务完成'));assert.equal(await page.locator('#connectorReply').inputValue(),'');assert.equal(await page.evaluate(()=>window.connectorCalls.filter(c=>c.action==='send').length),2,'polling never sends a new message');});
 
@@ -134,6 +139,10 @@ for(const language of ['zh-CN','en'])test(`QR employees and desktop butler need 
  await page.waitForFunction(()=>document.getElementById('piMessages').textContent.includes('Exact original'));
  assert.equal(await page.locator('#butlerSource').inputValue(),'11111111-1111-4111-8111-111111111111');
  assert.equal(await page.locator('#piMeta').textContent(),'Fixture Mac');
+ assert.equal(await page.locator('#butlerSourceRow').isVisible(),false);
+ assert.equal(await page.locator('#connectionHint').isVisible(),false);
+ assert.equal(await page.locator('#piSheetTitle').innerText(),'Fixture Codex session');
+ assert.equal(await page.locator('#butlerAssistantPicker').innerText(),'Codex · Fixture Mac');
  assert.equal(await page.locator('#piMessages img').count(),0);
  assert.equal(await page.locator('#butlerPlanDetails').isVisible(),false);
  assert.equal(await page.locator('#startCall').isVisible(),true);
@@ -154,7 +163,7 @@ for(const language of ['zh-CN','en'])test(`QR employees and desktop butler need 
   for(const width of [363,430]){
    await page.setViewportSize({width,height:850});
    await page.screenshot({path:path.join(process.env.CONNECTOR_ARTIFACT_DIR,`town-butler-${language}-${width}.png`)});
-   await page.locator('[data-view=offices]').click();
+   await page.locator('#backToTown').click();
    for(const scene of ['floors','map','workstations']){
     await page.locator('#openAppearance').click();await page.locator(`[data-scene-choice=${scene}]`).click();await page.locator('[data-close=appearanceBackdrop]').click();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),scene+' fits screen');
@@ -182,7 +191,7 @@ test('calling from a desktop chat requires an explicit switch and preserves the 
  await page.locator('#callEnd').click();
  assert.equal(await page.locator('#butlerSource').inputValue(),'phone');
  assert.equal(await page.locator('#piInput').inputValue(),'');
- await page.locator('#butlerSource').selectOption('11111111-1111-4111-8111-111111111111');
+ await chooseAssistant(page,'Fixture Codex session');
  assert.equal(await page.locator('#piInput').inputValue(),draft);
  assert.equal(await page.evaluate(()=>window.connectorCalls.some(c=>c.action==='send')),false);
 });
@@ -192,6 +201,7 @@ test('desktop butler sends through the shared outbox and blocks a new POST after
  await page.waitForFunction(()=>document.getElementById('piMessages').textContent.includes('Exact original'));
  await page.locator('#piInput').fill('One request from the butler');await page.locator('#sendPi').click();
  await page.waitForFunction(()=>document.getElementById('connectionHint').textContent.includes('fixture connection lost'));
+ assert.equal(await page.locator('#connectionHint').isVisible(),true);
  assert.equal(await page.locator('#piInput').inputValue(),'One request from the butler','unknown send keeps the draft');
  await page.locator('#butlerActions > summary').click();
  await page.locator('#refreshButler').click();
@@ -214,18 +224,20 @@ test('desktop butler sends through the shared outbox and blocks a new POST after
 test('read-only assistant and optional phone model are distinct choices',async t=>{
  const page=await open(t);await page.locator('[data-view=butler]').click();
  await page.waitForFunction(()=>document.getElementById('piMessages').textContent.includes('Exact original'));
- await page.locator('#butlerSource').selectOption('22222222-2222-4222-8222-222222222222');
+ await chooseAssistant(page,/Running session|Second assistant/);
  await page.waitForFunction(()=>!document.getElementById('butlerSource').disabled);
  await page.locator('#piInput').fill('Read only stays read only');
  assert.equal(await page.locator('#sendPi').isDisabled(),true);
+ assert.equal(await page.locator('#connectionHint').isVisible(),true);
  assert.match(await page.locator('#connectionHint').textContent(),/当前会话只读/);
  await page.locator('#butlerActions > summary').click();
  await page.getByRole('button',{name:'手机模型',exact:true}).click();
  await page.getByRole('button',{name:'自定义模型',exact:true}).waitFor();
  await page.getByRole('button',{name:'关闭模型设置',exact:true}).click();
  assert.equal(await page.locator('#butlerSource').inputValue(),'22222222-2222-4222-8222-222222222222');
- await page.locator('#butlerSource').selectOption('phone');
- assert.equal(await page.locator('#butlerPlanDetails').isVisible(),true);
+ await chooseAssistant(page,'手机管家');
+ assert.equal(await page.locator('#butlerPlanDetails').isVisible(),false);
+ assert.equal(await page.locator('#piMessages .chatWelcome').isVisible(),true);
  assert.match(await page.locator('#piMeta').textContent(),/模型未连接/);
  await page.locator('#butlerActions > summary').click();
  await page.locator('#openCloudFromButler').click();assert.equal(await page.locator('#cloudBackdrop').isVisible(),true);
@@ -241,13 +253,13 @@ test('several replyable assistants require a choice and removed scope cannot be 
  await page.locator('[data-view=butler]').click();
  assert.equal(await page.locator('#butlerSource').inputValue(),'');
  await page.locator('#piInput').fill('Choose before sending');assert.equal(await page.locator('#sendPi').isDisabled(),true);
- await page.locator('#butlerSource').selectOption('11111111-1111-4111-8111-111111111111');
+ await chooseAssistant(page,'Fixture Codex session');
  await page.waitForFunction(()=>!document.getElementById('butlerSource').disabled);
  await page.evaluate(async()=>{window.emptySessions=true;await phoneConnector.refreshTown();});
  assert.equal(await page.locator('#butlerSource').inputValue(),'');assert.equal(await page.locator('#sendPi').isDisabled(),true);
  assert.equal(await page.evaluate(async()=>{try{await phoneConnector.sendTown('11111111-1111-4111-8111-111111111111','stale');return false}catch{return true}}),true);
  assert.equal(await page.evaluate(()=>window.connectorCalls.some(c=>c.action==='send')),false);
- await page.locator('[data-view=offices]').click();assert.equal(await page.locator('.employee[data-source=desktop]').count(),0);
+ await page.locator('#backToTown').click();assert.equal(await page.locator('.employee[data-source=desktop]').count(),0);
  assert.match(await page.locator('.connectorOffice').textContent(),/还没有发现电脑会话/);
  await page.locator('#openConnector').click();await page.locator('#connectorSettings > summary').click();await page.locator('#connectorForget').click();
  await page.locator('#connectorGuide').waitFor({state:'visible'});await page.locator('[data-close=connectorBackdrop]').click();
@@ -261,22 +273,213 @@ test('assistant selections and drafts stay bound to each computer and conversati
  const page=await open(t,'zh-CN',false,false,true,false,{twoReplyable:true});
  await page.waitForFunction(()=>window.phoneConnector.snapshot().sessions.length===2);
  await page.locator('[data-view=butler]').click();
- await page.locator('#butlerSource').selectOption('11111111-1111-4111-8111-111111111111');
+ await chooseAssistant(page,'Fixture Codex session');
  await page.waitForFunction(()=>!document.getElementById('butlerSource').disabled);
- await page.locator('#piInput').fill('Draft for the first assistant');
- await page.locator('#butlerSource').selectOption('22222222-2222-4222-8222-222222222222');
+ const draft='Draft for the first assistant\nSecond line\nThird line\nFourth line';
+ await page.locator('#piInput').fill(draft);
+ await chooseAssistant(page,/Running session|Second assistant/);
  await page.waitForFunction(()=>!document.getElementById('butlerSource').disabled);
  assert.equal(await page.locator('#piInput').inputValue(),'');
+ assert.equal(await page.locator('#clearChatDraft').isVisible(),false);
+ assert.ok(await page.locator('#piInput').evaluate(e=>e.clientHeight<=50));
  await page.locator('#piInput').fill('Draft for the second assistant');
- await page.locator('#butlerSource').selectOption('11111111-1111-4111-8111-111111111111');
+ await chooseAssistant(page,'Fixture Codex session');
  await page.waitForFunction(()=>!document.getElementById('butlerSource').disabled);
- assert.equal(await page.locator('#piInput').inputValue(),'Draft for the first assistant');
+ assert.equal(await page.locator('#piInput').inputValue(),draft);
+ assert.equal(await page.locator('#clearChatDraft').isVisible(),true);
+ assert.ok(await page.locator('#piInput').evaluate(e=>e.clientHeight>60));
  await page.evaluate(async()=>{window.switchComputer('another-computer');await phoneConnector.refreshTown();});
  assert.equal(await page.locator('#butlerSource').inputValue(),'');
  assert.equal(await page.locator('#piInput').inputValue(),'');
  await page.evaluate(async()=>{window.switchComputer('computer-fixture');await phoneConnector.refreshTown();});
  await page.waitForFunction(()=>!document.getElementById('butlerSource').disabled);
  assert.equal(await page.locator('#butlerSource').inputValue(),'11111111-1111-4111-8111-111111111111');
- assert.equal(await page.locator('#piInput').inputValue(),'Draft for the first assistant');
+ assert.equal(await page.locator('#piInput').inputValue(),draft);
+ assert.equal(await page.locator('#clearChatDraft').isVisible(),true);
+ assert.ok(await page.locator('#piInput').evaluate(e=>e.clientHeight>60));
  assert.equal(await page.evaluate(()=>window.connectorCalls.some(c=>c.action==='send')),false);
+});
+
+test('desktop picker searches real session titles and Back closes one level at a time',async t=>{
+ const page=await open(t,'zh-CN',false,false,true,false,{twoReplyable:true,computerName:'书房 Mac'});
+ await page.waitForFunction(()=>window.phoneConnector.snapshot().sessions.length===2);
+ await page.evaluate(async()=>{
+  window.sharedSessions[0].title='安卓聊天页体验优化';
+  window.sharedSessions[1].title='检查连接器的会话同步与断线恢复';
+  window.sharedSessions[1].agent='claude-code';
+  window.fixtureMessages=[{id:'m1',role:'user',text:'刚刚断网了，消息还能继续发吗？'},
+   {id:'m2',role:'assistant',text:'可以。网络恢复后，先点开会话查看上一条消息的发送状态。\n\n如果显示已送达，直接接着聊就好。'}];
+  await window.phoneConnector.refreshTown();
+ });
+ await page.locator('#openTownButler').click();
+ assert.equal(await page.locator('#piAvatar .gameSprite').count(),0);
+ assert.equal(await page.locator('#piAvatar > svg').count(),1);
+ await page.locator('#piMessages .chatSetupAction').click();
+ await page.locator('#butlerAssistantDialog').waitFor();
+ const search=page.locator('#butlerAssistantSearch');
+ assert.equal(await search.evaluate(e=>e===document.activeElement),false);
+ const options=page.locator('#butlerAssistantList .assistantChoice');
+ await search.fill('Claude Code');
+ assert.equal(await options.count(),1);
+ await search.fill('断线');
+ assert.equal(await options.count(),1);
+ assert.match(await options.first().innerText(),/Claude Code/);
+ assert.equal(await options.first().locator('.gameSprite').getAttribute('data-role'),'claude');
+ await options.first().click();
+ await page.locator('#piMessages .assistant').waitFor();
+ assert.equal(await page.locator('#piSheetTitle').innerText(),'检查连接器的会话同步与断线恢复');
+ assert.match(await page.locator('#piMessages .assistant .piMessageAuthor').textContent(),/Claude/);
+ assert.equal(await page.locator('#piAvatar .gameSprite').getAttribute('data-role'),'claude');
+ await page.setViewportSize({width:320,height:660});
+ const hint = await page.locator('#piInput').evaluate(el => ({
+   height: el.clientHeight, scroll: el.scrollHeight, wrap: getComputedStyle(el,'::placeholder').whiteSpace
+ }));
+ assert.equal(hint.wrap,'nowrap');
+ assert.ok(hint.scroll <= hint.height + 1, JSON.stringify(hint));
+ assert.equal(await page.locator('#butlerSourceRow').isVisible(),false);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ if(process.env.BUTLER_QA_DIR) await page.screenshot({path:path.join(process.env.BUTLER_QA_DIR,'desktop-chat.png')});
+ await page.locator('#piInput').fill('先帮我看看');
+ await page.locator('#butlerAssistantPicker').click();
+ assert.equal(await search.inputValue(),'');
+ assert.match(await page.locator('.assistantChoice[aria-pressed=true]').innerText(),/断线恢复/);
+ if(process.env.BUTLER_QA_DIR) await page.screenshot({path:path.join(process.env.BUTLER_QA_DIR,'assistant-picker.png')});
+ assert.equal(await page.evaluate(()=>window.phoneUI.closeTopSheet()),true);
+ assert.equal(await page.locator('#butlerAssistantDialog').isVisible(),false);
+ assert.equal(await page.locator('#piInput').inputValue(),'先帮我看看');
+ await page.locator('#piInput').press('Enter');
+ assert.equal(await page.locator('#piInput').inputValue(),'先帮我看看\n');
+ await page.locator('#piInput').press('Backspace');
+ assert.equal(await page.evaluate(()=>window.phoneUI.closeTopSheet()),true);
+ await page.locator('#openTownButler').waitFor();
+ await page.locator('#openTownButler').click();
+ assert.equal(await page.locator('#piInput').inputValue(),'先帮我看看');
+ assert.equal(await page.evaluate(()=>window.connectorCalls.some(item=>item.action==='send')),false);
+});
+
+test('desktop history refresh preserves expanded messages and reading position until jumping to latest',async t=>{
+ const page=await open(t);
+ await page.waitForFunction(()=>window.phoneConnector.snapshot().sessions.length===2);
+ await page.evaluate(()=>{
+  window.fixtureMessages=[{id:'m1',role:'assistant',text:'<think>读取记录</think>'+('这是一段用于滚动测试的长回复。\n\n').repeat(75)}];
+ });
+ await page.locator('#openTownButler').click();
+ const log=page.locator('#piMessages');
+ await log.locator('.messageReasoning').waitFor({state:'attached'});
+ await page.waitForFunction(()=>{const e=document.getElementById('piMessages');return e.scrollTop>0&&e.scrollHeight-e.scrollTop-e.clientHeight<3;});
+ await log.evaluate(e=>{
+  window.firstRow=e.firstElementChild;
+  e.querySelector('details').open=true;
+  e.scrollTop=128;
+ });
+ await page.locator('#chatJumpLatest').waitFor();
+ await page.evaluate(async()=>{
+  const id=window.phoneConnector.snapshot().sessions[0].id;
+  await window.phoneConnector.loadTown(id);
+  window.fixtureMessages.push({id:'m2',role:'assistant',text:'第二条回复'});
+  await window.phoneConnector.loadTown(id);
+ });
+ assert.ok(await log.evaluate(e=>window.firstRow===e.firstElementChild&&e.querySelector('details').open));
+ assert.ok(await log.evaluate(e=>Math.abs(e.scrollTop-128)<2));
+ assert.equal(await page.locator('#chatJumpLatestLabel').innerText(),'有新回复');
+ await page.locator('#chatJumpLatest').click();
+ await page.waitForFunction(()=>{const e=document.getElementById('piMessages');return e.scrollHeight-e.scrollTop-e.clientHeight<3;});
+ assert.equal(await page.locator('#chatJumpLatest').isVisible(),false);
+});
+
+test('refreshing desktop sessions leaves the phone conversation and its draft in place',async t=>{
+ const page=await open(t,'zh-CN',false,false,true,false,{
+  modelReady:true,twoReplyable:true,phoneMessages:[{role:'assistant',content:'<think>检查记录</think>回复已保存。'}]
+ });
+ await page.waitForFunction(()=>window.phoneConnector.snapshot().sessions.length===2);
+ await page.locator('#openTownButler').click();
+ await chooseAssistant(page,'手机管家');
+ await page.locator('.messageReasoning summary').click();
+ await page.locator('#piInput').fill('只保留在手机的长草稿。'.repeat(50));
+ await page.evaluate(async()=>{
+  const input=document.getElementById('piInput');
+  input.scrollTop=56;
+  window.sharedSessions[0].title='更新后的电脑会话';
+  await window.phoneConnector.refreshTown();
+ });
+ assert.equal(await page.locator('.messageReasoning').evaluate(e=>e.open),true);
+ assert.equal(await page.locator('#piInput').inputValue(),'只保留在手机的长草稿。'.repeat(50));
+ assert.ok(await page.locator('#piInput').evaluate(e=>Math.abs(e.scrollTop-56)<2));
+ await page.locator('#butlerAssistantPicker').click();
+ await page.setViewportSize({width:320,height:352});
+ await page.locator('#butlerAssistantSearch').fill('更新后');
+ const result=page.locator('.assistantChoice');
+ assert.equal(await result.count(),1);
+ assert.match(await result.innerText(),/更新后的电脑会话/);
+ assert.ok(await result.evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight+1));
+ assert.equal(await page.evaluate(()=>window.connectorCalls.some(item=>item.action==='send')),false);
+});
+
+test('computer shortcuts stay in the current draft and never submit an agent command', async t => {
+ const page = await open(t, 'zh-CN');
+ await page.waitForFunction(() => document.querySelectorAll('.employee[data-source=desktop]').length === 2);
+ await page.evaluate(() => { window.fixtureMessages = []; });
+ await page.locator('#openTownButler').click();
+ await page.waitForFunction(() => window.phoneConnector.snapshot().conversation?.messages?.length === 0);
+ assert.equal(await page.locator('#piInput').getAttribute('placeholder'), '给 Codex 发消息…');
+ assert.equal(await page.locator('.chatWelcomeScene .gameSprite').getAttribute('data-role'), 'codex');
+ assert.equal(await page.locator('#piAvatar .gameSprite').getAttribute('data-role'), 'codex');
+ const prompts = page.locator('#piMessages .chatWelcomeAction');
+ assert.equal(await prompts.count(), 4);
+ await prompts.filter({hasText: '了解项目'}).tap();
+ const input = page.locator('#piInput');
+ const draft = await input.inputValue();
+ assert.match(draft, /项目的目录结构/);
+ await page.locator('#chatPromptButton').tap();
+ await page.locator('#chatPromptList .chatWelcomeAction').filter({hasText: '最近改动'}).tap();
+ assert.ok((await input.inputValue()).startsWith(draft + '\n\n'));
+ assert.equal(await page.evaluate(() => window.connectorCalls.some(c => c.action === 'send')), false);
+ await chooseAssistant(page, '手机管家');
+ assert.equal(await input.inputValue(), '');
+ assert.equal(await page.locator('#piAvatar .gameSprite').getAttribute('data-role'), 'butler');
+ await page.locator('#chatPromptButton').tap();
+ assert.equal(await page.locator('#chatPromptList').getByText('最近改动').count(), 0);
+ await page.locator('#chatPromptClose').click();
+ await chooseAssistant(page, 'Fixture Codex session');
+ assert.match(await input.inputValue(), /最近的提交/);
+ assert.equal(await page.locator('#piAvatar .gameSprite').getAttribute('data-role'), 'codex');
+ assert.equal(await page.evaluate(() => window.connectorCalls.some(c => c.action === 'send')), false);
+});
+
+test('a paired employee opens the shared chat directly and keeps read-only and editable drafts separate', async t => {
+  const page = await open(t);
+  const employees = page.locator('.employee[data-source=desktop]');
+  await employees.nth(1).waitFor();
+  const input = page.locator('#piInput');
+  const openDesk = async (index, title) => {
+    await employees.nth(index).tap();
+    await page.locator('#piSheetTitle').filter({hasText:title}).waitFor({timeout:8000});
+    await page.waitForFunction(() => !document.getElementById('butlerSource').disabled &&
+      document.getElementById('piMessages').textContent.includes('Exact original'));
+    assert.equal(await page.locator('#connectorBackdrop').isVisible(),false);
+    assert.equal(await page.locator('#butler').isVisible(),true);
+  };
+  await openDesk(1,'Running session');
+  assert.match(await page.locator('#connectionHint').innerText(), /当前会话只读/);
+  await input.fill('只读草稿');
+  assert.equal(await page.locator('#sendPi').isDisabled(),true);
+  await page.locator('#backToTown').tap();
+  assert.ok(await employees.nth(1).evaluate(e => e === document.activeElement));
+  await openDesk(0,'Fixture Codex session');
+  assert.equal(await input.inputValue(),'');
+  await input.fill('第一行\n第二行\n第三行\n第四行\n第五行');
+  assert.equal(await page.locator('#sendPi').isEnabled(),true);
+  await page.locator('#expandChatDraft').tap();
+  assert.equal(await page.locator('#expandChatDraft').getAttribute('aria-expanded'),'true');
+  await page.locator('#clearChatDraft').tap();
+  await page.locator('#undoChatDraft').waitFor();
+  await chooseAssistant(page,/Running session/);
+  await page.waitForFunction(() => !document.getElementById('butlerSource').disabled);
+  assert.equal(await input.inputValue(),'只读草稿');
+  assert.equal(await page.locator('#undoChatDraft').isVisible(),false);
+  assert.equal(await page.locator('#sendPi').isDisabled(),true);
+  await page.locator('#backToTown').tap();
+  await openDesk(1,'Running session');
+  assert.equal(await input.inputValue(),'只读草稿');
+  assert.equal(await page.evaluate(() => window.connectorCalls.filter(c=>c.action==='send').length),0);
 });

@@ -468,9 +468,14 @@ test('compact office controls, responsive layout and navigation', async t => {
 test('SSH remains behind advanced settings in every view and returns focus without stacking sheets', async t => {
   const page = await openPhone(t);
   for (const view of ['offices', 'butler', 'todo', 'public']) {
+    if (view !== 'butler' && await page.locator('#butler').isVisible()) {
+      await page.locator('#backToTown').click();
+    }
     await page.locator(`.tab[data-view="${view}"]`).click();
     assert.equal(await page.locator('#openAdd').isVisible(), false);
-    await page.locator('#openAppearance').click();
+    if (view === 'butler' && await page.locator('#butlerActions').getAttribute('open') === null) await page.locator('#butlerActions > summary').click();
+    const appearanceButton = page.locator(view === 'butler' ? '#openAppearanceFromButler' : '#openAppearance');
+    await appearanceButton.click();
     await page.locator('#connectionAdvanced').evaluate(el => { el.open = false; });
     assert.equal(await page.locator('#openAdd').isVisible(), false);
     await page.locator('#connectionAdvanced > summary').click();
@@ -486,7 +491,7 @@ test('SSH remains behind advanced settings in every view and returns focus witho
     assert.equal(await page.locator('.sheetBackdrop:not(.hidden)').count(), 1);
     assert.equal(await page.locator('#machineForm').isVisible(), true);
     await page.locator('[data-close="machineBackdrop"]').click();
-    assert.equal(await page.locator('#openAppearance').evaluate(el => el === document.activeElement), true);
+    assert.equal(await appearanceButton.evaluate(el => el === document.activeElement), true);
   }
 });
 
@@ -584,6 +589,8 @@ test('empty state does not imply active supervision', async t => {
   const page = await openPhone(t, { empty: true });
   assert.equal(await page.locator('#openConnector').isVisible(), true);
   assert.equal(await page.locator('.summary').isVisible(), false);
+  assert.equal(await page.locator('.connectorEntryText').isVisible(), true);
+  assert.equal(await page.locator('#connectorEntryCompact').isVisible(), false);
   assert.equal(await page.locator('#openAdd').isVisible(), false);
   if (process.env.PAIRED_QA_DIR) {
     fs.mkdirSync(process.env.PAIRED_QA_DIR, {recursive:true});
@@ -619,6 +626,11 @@ test('town butler shortcut opens chat without submitting a message', async t => 
       ? /Chat with the butler.*Check progress and discuss tasks/
       : /和管家聊天.*问进度、聊任务/);
     const entry = await shortcut.boundingBox();
+    const computer = await page.locator('#openConnector').boundingBox();
+    assert.ok(computer.x + computer.width <= entry.x && Math.abs(computer.y - entry.y) < 2);
+    assert.equal(await page.locator('#connectorEntryCompact').isVisible(), true);
+    assert.equal(await page.locator('.connectorEntryText').isVisible(), false);
+    assert.equal(await page.locator('#networkLine').innerText(), language === 'en' ? '2 offices' : '2 间办公室');
     const employee = await page.locator('.employee').first().boundingBox();
     assert.ok(entry.y + entry.height < employee.y, 'shortcut stays above the employee list');
     await shortcut.click();
@@ -626,7 +638,7 @@ test('town butler shortcut opens chat without submitting a message', async t => 
     assert.equal(await page.locator('#piInput').isVisible(), true);
     assert.equal(await page.locator('.tab[data-view="butler"]').getAttribute('aria-pressed'), 'true');
     assert.equal(await page.evaluate(() => window.chatCount), 0);
-    await page.locator('[data-view="offices"]').click();
+    await page.locator('#backToTown').click();
     await page.locator('[data-task-id="2"]').click();
     assert.match(await page.locator('#taskNeed').textContent(), /是否允许执行部署脚本/);
   }
@@ -809,10 +821,12 @@ test('butler model is configured directly without a Hub dependency', async t => 
 test('failed model verification stays visible and does not claim a connection', async t => {
   const page = await openPhone(t, { modelReady: true, modelCheckFails: true });
   await page.locator('[data-view="butler"]').click();
-  await page.locator('#checkButlerModel').click();
-  await page.waitForFunction(() => document.getElementById('butlerConnectionText').textContent.includes('HTTP 401'));
+  await openButlerActions(page); await page.locator('#openCloudFromButler').click();
+  await page.locator('#testModelConnection').click();
+  await page.waitForFunction(() => document.getElementById('modelCheckResult').textContent.includes('HTTP 401'));
   assert.equal(await page.locator('#cloudState').textContent(), '连接异常');
-  assert.equal(await page.locator('#checkButlerModel').isEnabled(), true);
+  assert.equal(await page.locator('#testModelConnection').isEnabled(), true);
+  assert.match(await page.locator('#piMessages').textContent(), /模型验证失败/);
 });
 
 test('butler selects Pi explicitly and scoped conversations stay separate at phone width', async t => {
@@ -1034,6 +1048,21 @@ test('call mode stops retrying after repeated recognizer errors', async t => {
   await page.locator('#callEnd').click();
 });
 
+test('native recognition cancels a queued listen before it can interrupt processing', async t => {
+  const page = await openPhone(t, {modelReady:true});
+  await page.locator('#openTownButler').click();
+  await page.clock.install();
+  await page.evaluate(() => {
+    document.getElementById('startCall').click();
+    window.phoneVoice.update({type:'cloud-recording', text:'', autoSend:true});
+    window.phoneVoice.update({type:'cloud-processing', text:'', autoSend:true});
+  });
+  await page.clock.runFor(600);
+  assert.match(await page.locator('#callStatus').textContent(), /思考/);
+  assert.equal(await page.evaluate(() => window.voiceCalls.some(call => call[0] === 'start')), false);
+  await page.evaluate(() => document.getElementById('callEnd').click());
+});
+
 test('call mode completes the cloud-recording voice loop', async t => {
   const page = await openPhone(t, { modelReady: true });
   await page.locator('[data-view="butler"]').click();
@@ -1192,6 +1221,40 @@ test('butler replies render markdown emphasis without raw asterisks', async t =>
   const markup = await page.evaluate(() => document.getElementById('piMessages').innerHTML);
   assert.equal(markup.includes('**'), false);
   assert.equal(markup.includes('<b>结论</b>'), true);
+});
+
+test('dictation and send share one target without trading places during speech', async t => {
+  const page = await openPhone(t, {modelReady:true, voiceAutoSendOff:true});
+  await page.setViewportSize({width:320,height:655});
+  await page.locator('#openTownButler').click();
+  const voice = page.locator('#voiceButton'), send = page.locator('#sendPi');
+  const input = page.locator('#piInput');
+  const mic = await voice.boundingBox(), empty = await input.boundingBox();
+  assert.ok(mic.width >= 44 && mic.height >= 44);
+  assert.equal(await send.isVisible(), false);
+  await voice.tap();
+  await page.evaluate(() => window.phoneVoice.update({type:'partial', text:'查一下'}));
+  assert.equal(await voice.isVisible(), true);
+  assert.equal(await send.isVisible(), false);
+  assert.equal(await send.isDisabled(), true);
+  await input.press('Control+Enter');
+  assert.equal(await page.evaluate(() => window.chatCount), 0);
+  await page.evaluate(() => window.phoneVoice.update({type:'final', text:'查一下进度',autoSend:false}));
+  assert.equal(await input.inputValue(), '查一下进度');
+  assert.equal(await voice.isVisible(), false);
+  assert.equal(await send.isEnabled(), true);
+  assert.deepEqual(await send.boundingBox(), mic);
+  const filled = await input.boundingBox();
+  assert.equal(empty.x, filled.x);
+  assert.equal(empty.width - filled.width, 44);
+  await page.locator('#clearChatDraft').tap();
+  assert.equal(await send.isVisible(), false);
+  assert.deepEqual(await input.boundingBox(), empty);
+  assert.equal(await page.evaluate(() => window.chatCount), 0);
+  await voice.press('Enter');
+  assert.equal(await page.locator('#voicePanel').isVisible(), true);
+  await voice.press('Enter');
+  assert.deepEqual(await page.evaluate(() => window.voiceCalls), [['start',false],['start',false],['stop']]);
 });
 
 test('butler composer supports hold-to-talk and slide-to-cancel', async t => {
@@ -1460,6 +1523,242 @@ test('latest butler reply stays above the composer at compact height', async t =
   assert.ok(layout.remaining <= 2, JSON.stringify(layout));
 });
 
+test('short chats start under the title and the near-input preference survives reopening', async t => {
+  const page = await openPhone(t, {modelReady: true, butlerMessages: [
+    {role: 'user', content: '这个问题解决了吗？'},
+    {role: 'assistant', content: '已修复，测试已通过。'}
+  ]});
+  await page.locator('#openTownButler').click();
+  const geometry = () => page.evaluate(() => {
+    const box = q => document.querySelector(q).getBoundingClientRect();
+    return {
+      gap: box('.piMessage').top - box('.butlerHero').bottom,
+      dock: innerHeight - box('.chatInputRow').bottom,
+      below: box('#butlerChatDock').top - box('.piMessage.assistant').bottom,
+      menus: ['.topbar','.tabs','#connectionHint'].filter(q => box(q).height > 0)
+    };
+  });
+  const first = await geometry();
+  assert.ok(first.gap >= 6 && first.gap <= 18, JSON.stringify(first));
+  assert.ok(first.dock >= 0 && first.dock <= 12);
+  assert.deepEqual(first.menus, []);
+  await openButlerActions(page);
+  assert.equal((await geometry()).gap, first.gap);
+  await page.locator('#butlerComposerOptions > summary').click();
+  await page.locator('#chatNearInput').check();
+  await page.locator('#butlerActions > summary').click();
+  assert.ok(Math.abs((await geometry()).below - 7) < 2);
+  await page.reload();
+  await page.locator('.employee').first().waitFor();
+  await page.locator('#openTownButler').click();
+  assert.equal(await page.locator('#chatNearInput').isChecked(), true);
+  assert.ok(Math.abs((await geometry()).below - 7) < 2);
+});
+
+test('bubble actions are available on demand and quoting keeps the draft and focus', async t => {
+  const page = await openPhone(t, {modelReady: true, butlerMessages: [
+    {role: 'user', content: '改动了吗？'}, {role: 'assistant', content: '已完成'}
+  ]});
+  await page.locator('#openTownButler').click();
+  const actions = page.locator('.piMessage.user .messageActions');
+  assert.equal(await actions.isVisible(), false);
+  await page.locator('.messageUserText').tap();
+  await actions.getByRole('button', {name:'引用'}).tap();
+  assert.equal(await page.locator('#piInput').inputValue(), '> 改动了吗？\n\n');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'piInput');
+  assert.equal(await actions.isVisible(), false);
+  assert.equal(await page.evaluate(() => window.chatCount), 0);
+});
+
+test('prompt sheet appends to editable drafts, does not send and closes before chat on Back', async t => {
+  for (const language of ['zh','en']) {
+    const page = await openPhone(t, {modelReady: true, language});
+    await page.setViewportSize({width:320, height:640});
+    await page.locator('#openTownButler').click();
+    const input = page.locator('#piInput');
+    assert.equal(await input.evaluate(e => e.clientHeight), 48);
+    assert.equal(await page.locator('.chatWelcome .chatWelcomeAction').count(), 4);
+    await input.fill('先保留我的内容');
+    await page.locator('#chatPromptButton').click();
+    assert.equal(await page.evaluate(() => window.phoneUI.closeTopSheet()), true);
+    assert.equal(await page.locator('#chatPromptDialog').isVisible(), false);
+    assert.equal(await input.inputValue(), '先保留我的内容');
+    await page.locator('#chatPromptButton').click();
+    await page.locator('#chatPromptList button').first().tap();
+    assert.match(await input.inputValue(), language === 'en' ? /^先保留我的内容\n\nWhat should/ : /^先保留我的内容\n\n今天最/);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'piInput');
+    assert.equal(await page.evaluate(() => window.chatCount), 0);
+    assert.equal(await page.locator('#voiceButton').isVisible(), false);
+    await page.locator('#clearChatDraft').tap();
+    assert.equal(await page.locator('#voiceButton').isVisible(), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  }
+});
+
+test('streaming preserves completed paragraphs, reading position and expanded reasoning through completion', async t => {
+  const page = await openPhone(t, {modelReady:true});
+  await page.locator('#openTownButler').click();
+  await page.evaluate(() => {
+    window.reply = '<think>检查完毕。</think>' + Array.from({length:48}, (_, i) => '段落 ' + i + '。内容足够长，滚动阅读。').join('\n\n');
+    AgentBridge.beginStudioMessage = () => JSON.stringify({ok:true,data:{operation:{id:831,state:'running'}}});
+    AgentBridge.operationState = () => JSON.stringify({ok:true,data:{operation: window.done
+      ? {id:831,state:'succeeded',studio:{messages:[{role:'user',content:'检查'},{role:'assistant',content:window.reply}]}}
+      : {id:831,state:'running',partialReply:window.reply}}});
+  });
+  await page.locator('#piInput').fill('检查');
+  await page.locator('#sendPi').click();
+  await page.locator('#chatTyping.streaming').waitFor();
+  await page.evaluate(() => {
+    document.querySelector('#chatTyping details').open = true;
+    window.firstParagraph = document.querySelector('#chatTyping .messageBody > .butlerRich p');
+    document.getElementById('piMessages').scrollTop = 470;
+  });
+  await page.locator('#chatJumpLatest').waitFor();
+  const offset = () => page.locator('#piMessages').evaluate(n => n.scrollTop);
+  const before = await offset();
+  await page.evaluate(() => { window.reply += '\n\n新补充的段落。'; });
+  await page.locator('#chatTyping').filter({hasText:'新补充的段落'}).waitFor();
+  assert.equal(await page.evaluate(() => window.firstParagraph.isConnected), true);
+  await page.evaluate(() => { window.done = true; });
+  await page.waitForFunction(() => !document.getElementById('chatTyping'));
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.locator('.messageReasoning').evaluate(el => el.open), true);
+  assert.ok(Math.abs((await offset()) - before) <= 2, JSON.stringify({before,after:await offset()}));
+  assert.equal(await page.locator('#chatJumpLatest').isVisible(), true);
+});
+
+test('chat jump latest respects reading position', async t => {
+  const long = Array.from({length: 12}, (_, index) => `第 ${index + 1} 段回复。这里是一段足够长的任务进展说明，用来验证手机滚动和回到底部。`).join('\n\n');
+  const page = await openPhone(t, {modelReady:true, butlerMessages:[{role:'user',content:'查看进展'},{role:'assistant',content:long}]});
+  await page.locator('[data-view="butler"]').click();
+  await page.locator('#piMessages .piMessage.assistant').waitFor();
+  await page.locator('#piMessages').evaluate(chat => { chat.scrollTop = 0; chat.dispatchEvent(new Event('scroll')); });
+  await page.locator('#chatJumpLatest').waitFor({state:'visible'});
+  assert.equal(await page.locator('#chatJumpLatestLabel').textContent(), '回到最新');
+  await page.locator('#chatJumpLatest').click();
+  await page.waitForTimeout(760);
+  const distance = await page.locator('#piMessages').evaluate(chat => chat.scrollHeight - chat.clientHeight - chat.scrollTop);
+  assert.ok(distance <= 4, String(distance));
+  assert.equal(await page.locator('#chatJumpLatest').isVisible(), false);
+});
+
+test('long replies stay at the bottom during width changes without following when reading history', async t => {
+  const content = Array.from({length:24}, (_, i) => '### 第 ' + (i + 1) + ' 项\n\n这是一段有文字、链接和代码的回复。需要先检查代码，再确认是否能正常滚动。').join('\n\n');
+  const page = await openPhone(t, {modelReady:true, butlerMessages:[{role:'assistant', content}]});
+  await page.locator('#openTownButler').click();
+  const chat = page.locator('#piMessages');
+  const settled = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+  const distance = () => chat.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+  await settled();
+  assert.ok(await distance() < 3);
+  await page.setViewportSize({width:320, height:640});
+  await settled();
+  assert.ok(await distance() < 3, 'narrower screen must keep the last line visible, remaining=' + await distance());
+  assert.equal(await page.locator('#chatJumpLatest').isVisible(), false);
+  await chat.evaluate(el => {el.scrollTop=130;});
+  await page.locator('#chatJumpLatest').waitFor();
+  await page.setViewportSize({width:393,height:490});
+  await settled();
+  assert.ok(await distance() > 500);
+  assert.equal(await page.locator('#chatJumpLatest').isVisible(), true);
+});
+
+test('interrupting a smooth jump restores the jump button when the reader is still above the end', async t => {
+  const page = await openPhone(t,{modelReady:true,butlerMessages:[{role:'assistant',content:'这是长回复的每一段。\n\n'.repeat(110)}]});
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.locator('#openTownButler').click();
+  const chat = page.locator('#piMessages');
+  await page.waitForFunction(() => document.getElementById('piMessages').scrollTop > 500);
+  await chat.evaluate(el => {el.scrollTop=0;});
+  await page.locator('#chatJumpLatest').click();
+  await chat.evaluate(el => el.scrollTo({top:30,behavior:'instant'}));
+  await page.waitForTimeout(800);
+  assert.ok(await chat.evaluate(el => el.scrollTop < 100));
+  assert.equal(await page.locator('#chatJumpLatest').isVisible(), true);
+});
+
+test('streaming reasoning is collapsible and the answer stays outside the reasoning block', async t => {
+  const page = await openPhone(t,{modelReady:true});
+  await page.locator('#openTownButler').click();
+  await page.evaluate(() => {
+    window.draftResponse = '<think>核对中';
+    AgentBridge.beginStudioMessage = () => JSON.stringify({ok:true,data:{operation:{id:821,state:'running'}}});
+    AgentBridge.operationState = () => JSON.stringify({ok:true,data:{operation:{id:821,state:'running',partialReply:window.draftResponse}}});
+  });
+  await page.locator('#piInput').fill('看看检查结果');
+  await page.locator('#sendPi').click();
+  const row=page.locator('#chatTyping.streaming');
+  await row.waitFor();
+  assert.equal(await row.locator('.messageReasoning').count(),1);
+  await row.locator('.messageReasoning summary').click();
+  await page.evaluate(() => {window.draftResponse += '。</think>检查结束，可以继续。';});
+  await row.filter({hasText:'检查结束'}).waitFor();
+  assert.equal(await row.locator('.messageReasoning').evaluate(el => el.open), true);
+  assert.doesNotMatch(await row.innerText(), /<\/?think>/);
+  await row.locator('.messageReasoning summary').click();
+  assert.match(await row.innerText(),/检查结束/);
+});
+
+test('touch keyboard adds lines without sending and clearing keeps expanded replies intact', async t => {
+  const page = await openPhone(t, {modelReady:true, butlerMessages:[{role:'assistant',content:'<think>已核对</think>可以继续。'}]});
+  await page.locator('#openTownButler').click();
+  const input = page.locator('#piInput');
+  await page.locator('.messageReasoning summary').click();
+  await input.fill('第一行');
+  await input.press('Enter');
+  await input.pressSequentially('next');
+  assert.equal(await input.inputValue(), '第一行\nnext');
+  assert.equal(await page.evaluate(() => window.chatCount), 0);
+  assert.ok(await input.evaluate(e => e.clientHeight > 48));
+  assert.equal(await input.evaluate(e => getComputedStyle(e).overflowY), 'hidden');
+  await input.fill('长草稿，保留可见的最后一行。\n'.repeat(14));
+  assert.ok(await input.evaluate(e => e.clientHeight <= 112 && e.scrollHeight > e.clientHeight));
+  assert.equal(await input.evaluate(e => getComputedStyle(e).overflowY), 'auto');
+  assert.ok(await input.evaluate(e => {e.scrollTop = e.scrollHeight; return e.scrollTop > 0;}));
+  await page.locator('#clearChatDraft').click();
+  assert.equal(await input.inputValue(), '');
+  assert.equal(await input.evaluate(e => e === document.activeElement), true);
+  assert.equal(await page.locator('.messageReasoning').evaluate(e => e.open), true);
+  assert.equal(await page.locator('#sendPi').isDisabled(), true);
+  assert.equal(await page.evaluate(() => window.chatCount), 0);
+});
+
+test('composer keeps focus when send button is tapped', async t => {
+  const page = await openPhone(t, {modelReady:true});
+  await page.locator('[data-view="butler"]').click();
+  const initialDock = await page.locator('#butlerChatDock').boundingBox();
+  await page.locator('#piInput').fill('保持输入焦点');
+  assert.equal((await page.locator('#butlerChatDock').boundingBox()).y, initialDock.y);
+  assert.equal(await page.locator('#clearChatDraft').isVisible(), true);
+  await page.locator('#sendPi').click();
+  await page.waitForFunction(() => document.querySelector('#piMessages').textContent.includes('通话测试回复'));
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'piInput');
+});
+
+test('new chat centers the four prompts within the available area and hides planning panels', async t => {
+  const page = await openPhone(t, {modelReady:true});
+  await page.setViewportSize({width:360,height:730});
+  await page.locator('[data-view="butler"]').click();
+  const layout = await page.evaluate(() => ({
+    attentionVisible: getComputedStyle(document.querySelector('#butlerAttentionDetails')).display !== 'none',
+    planVisible: getComputedStyle(document.querySelector('#butlerPlanDetails')).display !== 'none',
+    messages: document.querySelector('#piMessages').getBoundingClientRect().height,
+    messagesBottom: document.querySelector('#piMessages').getBoundingClientRect().bottom,
+    dockTop: document.querySelector('#butlerChatDock').getBoundingClientRect().top,
+    messagesTop: document.querySelector('#piMessages').getBoundingClientRect().top,
+    prompts: document.querySelectorAll('.chatWelcomeAction').length,
+    contentTop: document.querySelector('.chatWelcome').getBoundingClientRect().top,
+    contentBottom: document.querySelector('.chatWelcome').getBoundingClientRect().bottom
+  }));
+  assert.equal(layout.attentionVisible, false, JSON.stringify(layout));
+  assert.equal(layout.planVisible, false, JSON.stringify(layout));
+  assert.ok(layout.messagesBottom <= layout.dockTop + 1, JSON.stringify(layout));
+  assert.ok(layout.contentBottom <= layout.dockTop, JSON.stringify(layout));
+  assert.equal(layout.prompts, 4);
+  assert.ok(layout.dockTop - layout.messagesBottom <= 8, JSON.stringify(layout));
+  assert.ok(Math.abs((layout.contentTop-layout.messagesTop)-(layout.messagesBottom-layout.contentBottom)) < 2, JSON.stringify(layout));
+});
+
 test('butler and employee replies share safe code, table and list formatting', async t => {
   const page = await openPhone(t, { modelReady: true });
   const code = '  const literal = "**raw**";\n  const html = "<img src=x onerror=alert(1)>";';
@@ -1488,9 +1787,12 @@ test('butler and employee replies share safe code, table and list formatting', a
     assert.equal(await region.locator('.butlerListItem').count(), 2);
     assert.equal(await region.locator('img,script,a').count(), 0);
     assert.match(await region.locator('.butlerHeading').textContent(), /测试结果/);
+    for (const text of await region.locator('.butlerRich').allTextContents()) {
+      assert.doesNotMatch(text, /unsafe\)|javascript:alert/);
+    }
   };
   await check(page.locator('#piMessages'));
-  await page.locator('[data-view="offices"]').click();
+  await page.locator('#backToTown').click();
   await page.locator('#refreshAll').click();
   await page.locator('[data-task-id="1"]').click();
   await check(page.locator('#conversationTimeline'));
@@ -1641,8 +1943,10 @@ test('stream updates preserve the reader position and unchanged text nodes', asy
   });
   await page.waitForTimeout(650);
   assert.equal(await page.evaluate(() => window.streamNode === document.querySelector('#chatTyping .butlerRich')), true);
+  await page.locator('#chatJumpLatest').waitFor({state:'visible'});
   await page.evaluate(() => { window.streamText += '最后新增的一句。'; });
   await page.locator('#chatTyping').filter({ hasText: '最后新增的一句。' }).waitFor();
+  assert.equal(await page.locator('#chatJumpLatestLabel').textContent(), '有新回复');
   assert.equal(await page.locator('#piMessages').evaluate(el => el.scrollTop), 0);
 });
 
@@ -1699,6 +2003,7 @@ test('phone supervision requires an explicit scope and reply opt-in, preserves j
  await page.locator('#managedJobs').getByRole('button',{name:'暂停',exact:true}).click();
  assert.match(await page.locator('#managedJobs').innerText(),/已暂停/);
  await page.locator('#toggleManaged').click();assert.equal(await page.evaluate(()=>window.managedEnableCalls[1]),false);
+ await page.locator('#newManagedJob > summary').click();
  await page.locator('#managedBackend').selectOption('openhands');
  await page.locator('#ohEndpoint').fill('https://server.example.test');await page.locator('#ohApiKey').fill('test-only-key');
  await page.locator('#saveOpenHands').click();assert.equal(await page.locator('#ohApiKey').inputValue(),'');
@@ -1723,6 +2028,8 @@ test('model settings exposes eight services and keeps membership keys separate',
   await openButlerActions(page); await page.locator('#openCloudFromButler').click();
   assert.equal(await page.locator('[data-model-brand]').count(),8);
   await page.locator('[data-model-brand="kimi"]').click();
+  assert.equal(await page.locator('#modelVariant').inputValue(),'kimi-open');
+  await page.locator('#modelVariant').selectOption('kimi-code');
   assert.equal(await page.locator('#modelBaseUrl').inputValue(),'https://api.kimi.com/coding/v1');
   assert.equal(await page.locator('#modelId').inputValue(),'k3-256k');
   await page.getByRole('button',{name:'k3',exact:true}).click();
@@ -1797,6 +2104,8 @@ test('model settings remains usable on small phones, with the keyboard, and in E
   await openButlerActions(page); await page.locator('#openCloudFromButler').click();
     await page.locator('#modelServiceChoices summary').click();
     await page.locator('[data-model-brand="kimi"]').click();
+  assert.equal(await page.locator('#modelVariant').inputValue(),'kimi-open');
+  await page.locator('#modelVariant').selectOption('kimi-code');
     const layout=await page.evaluate(()=>{
       const sheet=document.querySelector('#cloudBackdrop .sheet').getBoundingClientRect();
       const button=document.querySelector('#cloudForm button[type=submit]').getBoundingClientRect();
@@ -1953,20 +2262,16 @@ test('butler quota failures stay readable, retain raw details and leave room for
   await page.locator('[data-view="butler"]').click();
   await openButlerActions(page); await page.locator('#openCloudFromButler').click();
   await page.locator('#testModelConnection').click();
-  await page.waitForFunction(()=>document.querySelector('#butlerConnectionTitle').textContent.includes('额度'));
+  await page.waitForFunction(()=>document.querySelector('#modelCheckResult').textContent.includes('额度'));
   await page.locator('#cloudBackdrop [data-close]').click();
-  assert.match(await page.locator('#butlerConnectionText').innerText(),/5 小时/);
-  assert.doesNotMatch(await page.locator('#butlerConnectionText').innerText(),/API Key|\{"error/);
-  assert.equal(await page.locator('#butlerConnectionRaw').isVisible(),false);
+  assert.match(await page.locator('#piMessages').innerText(),/5 小时/);
+  assert.doesNotMatch(await page.locator('#piMessages').innerText(),/API Key|\{"error|<img/);
   const geometry=await page.evaluate(()=>({chat:document.querySelector('#piMessages').clientHeight,dock:document.querySelector('#butlerChatDock').getBoundingClientRect().height}));
   assert.doesNotMatch(await page.locator('#toast').textContent(),/\{\"error|<img/);
   if(process.env.BUTLER_QA_DIR) { await page.locator('#toast').waitFor({state:'hidden'}); await page.screenshot({path:path.join(process.env.BUTLER_QA_DIR,'butler-quota-360x730.png')}); }
   assert.equal(await page.locator('.connectorEntry').isVisible(),false,'connector entry leaves room for the butler conversation');
   assert.ok(geometry.chat>=180,JSON.stringify(geometry));
   assert.ok(geometry.dock<=124,JSON.stringify(geometry));
-  await page.locator('#butlerConnectionDetails > summary').click();
-  assert.equal(await page.locator('#butlerConnectionRaw').innerText(),diagnostic);
-  assert.equal(await page.locator('#butlerConnectionRaw img').count(),0);
   assert.equal(await page.evaluate(()=>window.chatCount),0);
 });
 
@@ -2002,7 +2307,7 @@ test('butler refinement fits real phone sizes, keyboards, landscape and English'
     assert.ok(layout.messages.bottom<=layout.dock.y+1,JSON.stringify(layout));
     assert.ok(layout.targets.every(r=>r.right-r.x>=44&&r.height>=48),JSON.stringify(layout));
     assert.match(layout.sprite,/butler-reception\.png/);
-    if(height>=700) assert.ok(layout.messages.height>=height*0.58,JSON.stringify(layout));
+    assert.ok(layout.dock.y-layout.messages.bottom<=8,JSON.stringify(layout));
     if(language==='en') assert.equal(await page.locator('#startCall').innerText(),'Call');
     layouts.push({language,width,height,mode,...layout});
     if(process.env.BUTLER_QA_DIR) await page.screenshot({path:path.join(process.env.BUTLER_QA_DIR,`butler-${language}-${width}x${height}-${mode}.png`)});
@@ -2091,7 +2396,7 @@ test('butler and pending text stays legible with readable sizes, contrast and no
       const rgb=s=>s.match(/[\d.]+/g).map(Number);
       const luminance=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((s,x,i)=>s+x*[.2126,.7152,.0722][i],0);
       const contrast=(a,b)=>{const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
-      const selectors=view==='todo'?'.todoPageHeader p,.todoGroupTitle,.todoGroupHint,.todoTaskTitle,.todoSource,.todoNeed,.todoRecordTag,.todoTaskRef,.todoOpen':'.butlerHeroHeader p,.butlerToolbar .actionLabel,#butlerEmployeeName,.piMessage,.piMessageAuthor,#butlerComposerOptions > summary,#piInput';
+      const selectors=view==='todo'?'.todoPageHeader p,.todoGroupTitle,.todoGroupHint,.todoTaskTitle,.todoSource,.todoNeed,.todoRecordTag,.todoTaskRef,.todoOpen':'#piSheetTitle,#butlerAssistantPicker,.butlerToolbar .actionLabel,#butlerEmployeeName,.piMessage,.messageUserText,.butlerPara,#butlerComposerOptions > summary,#piInput';
       return [...document.querySelectorAll(selectors)].filter(e=>e.getBoundingClientRect().height>0).map(e=>{
         const style=getComputedStyle(e);let ancestor=e,background;
         while(ancestor){background=rgb(getComputedStyle(ancestor).backgroundColor);if(background.length===3||background[3]===1)break;ancestor=ancestor.parentElement;}
@@ -2106,26 +2411,69 @@ test('butler and pending text stays legible with readable sizes, contrast and no
   if(process.env.PAIRED_QA_DIR)fs.writeFileSync(path.join(process.env.PAIRED_QA_DIR,'readability.json'),JSON.stringify(results,null,2));
 });
 
-test('town themes carry from offices to reception and pending desks without changing task bindings', async t => {
+test('new conversations inherit the selected town and yield the entire reading area to replies', async t => {
+  const page = await openPhone(t, {modelReady: true, butlerMessages: []});
+  await page.setViewportSize({width: 360, height: 730});
+  await page.locator('#openTownButler').click();
+  for (const [scene, asset] of [['floors','floor-room.png'], ['workstations','focus-room.png'], ['map','town-ground.png']]) {
+    await openButlerActions(page);
+    await page.locator('#openAppearanceFromButler').click();
+    await page.locator('[data-scene-choice="' + scene + '"]').click();
+    await page.locator('#appearanceBackdrop [data-close]').click();
+    const room = page.locator('.chatWelcomeScene');
+    assert.ok(await room.isVisible());
+    assert.ok((await room.evaluate(el => getComputedStyle(el).backgroundImage)).includes(asset));
+    assert.equal(await room.locator('.gameSprite').getAttribute('data-role'), 'butler');
+    assert.equal(await room.getAttribute('aria-hidden'), 'true');
+    assert.equal(await page.locator('.chatWelcomeAction').count(), 4);
+  }
+  await page.setViewportSize({width: 730, height: 360});
+  assert.equal(await page.locator('.chatWelcomeScene').isVisible(), false);
+  assert.ok(await page.locator('#piAvatar .gameSprite').isVisible());
+  await page.setViewportSize({width: 360, height: 730});
+  await page.locator('#piInput').fill('总结进度');
+  await page.locator('#sendPi').click();
+  await page.locator('#piMessages .piMessage.user').first().waitFor();
+  assert.equal(await page.locator('.chatWelcomeScene').count(), 0);
+  assert.equal(await page.locator('#butler .butlerHeroHeader .gameSprite').count(), 1);
+});
+
+test('town themes share paper and ink with chat and keep scenery out of the message log', async t => {
   const page=await openPhone(t,{modelReady:true,offlinePending:true,taskPreviewRecords:{requiredInput:'是否保留当前实现，只补缺少的回归测试？'},
     butlerMessages:[{role:'user',content:'示例：先看哪些任务？'},{role:'assistant',content:'先核对需要确认的问题，再到任务里回复。'}]});
   await page.setViewportSize({width:360,height:730});
   await page.locator('[data-view="butler"]').click();
   await page.locator('#piInput').fill('保留草稿，不发送');
   for(const [scene,asset] of [['floors','floor-room.png'],['workstations','focus-room.png'],['map','town-ground.png']]){
-    await page.locator('#openAppearance').click();
+    if (!await page.locator('#butler').isVisible()) await page.locator('.tab[data-view="butler"]').click();
+    await page.locator('#butlerActions > summary').click();
+    await page.locator('#openAppearanceFromButler').click();
     await page.locator(`[data-scene-choice="${scene}"]`).click();
     await page.locator('#appearanceBackdrop [data-close]').click();
     assert.equal(await page.evaluate(()=>localStorage.getItem('officeSceneV1')),scene);
     for(const view of ['offices','butler','todo']){
-      await page.locator(`[data-view="${view}"]`).click();
+      if (await page.locator('#butler').isVisible() && view !== 'butler') {
+        await page.locator('#backToTown').click();
+      }
+      await page.locator(`.tab[data-view="${view}"]`).click();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
       if(view==='butler'){
-        // Conversation text now sits on quiet paper; the theme remains on the office and pending scenes.
-        assert.equal(await page.locator('#piMessages').evaluate(e=>getComputedStyle(e).backgroundColor), 'rgb(255, 250, 240)');
+        // Chat shares the town's colors without drawing scenery behind text.
+        assert.equal(await page.locator('#piMessages').evaluate(e=>getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)');
+        const palette = await page.evaluate(() => {
+          const css = selector => getComputedStyle(document.querySelector(selector));
+          return {
+            plain: css('body').backgroundImage === 'none',
+            paper: css('body').backgroundColor === css('.topbar').backgroundColor,
+            ink: css('#piSheetTitle').color === css('.brandIdentity').color,
+            green: css('.messageUserText').backgroundColor === css('.tab.active').backgroundColor
+          };
+        });
+        assert.deepEqual(palette, {plain:true, paper:true, ink:true, green:true});
+        assert.ok(await page.locator('.butlerHeroHeader #piAvatar .gameSprite').isVisible());
         assert.match(await page.locator('#piAvatar .gameSprite').evaluate(e=>getComputedStyle(e).backgroundImage), /butler-reception\.png/);
         assert.equal(await page.locator('#piInput').inputValue(),'保留草稿，不发送');
-        assert.equal(await page.locator('.butlerHero').evaluate(e=>getComputedStyle(e).borderColor),await page.locator('.gameOffice').first().evaluate(e=>getComputedStyle(e).borderColor));
+        assert.equal(await page.locator('.butlerHero').evaluate(e=>getComputedStyle(e).borderTopWidth), '0px');
       }
       if(view==='todo'){
         const cards=await page.locator('#todo .todoCard').evaluateAll(nodes=>nodes.map(e=>({task:e.dataset.todoTaskId,machine:e.dataset.machineId,role:e.querySelector('.gameSprite').dataset.role,room:getComputedStyle(e.querySelector('.todoCardHeader')).backgroundImage})));
@@ -2192,6 +2540,50 @@ test('disconnected OpenCode records stay historical even when SSH is online', as
   assert.equal(await page.locator('#sendTask').isEnabled(), false);
 });
 
+test('long code can switch between wrapped and original lines without changing copied text', async t => {
+  const code = '  const key = "' + 'abcd'.repeat(48) + '";\n  return key;';
+  for (const language of ['zh-CN', 'en']) {
+    const page = await openPhone(t, {language,modelReady:true,butlerMessages:[
+      {role:'assistant',content:'```' + 'javascript'.repeat(20) + '\n' + code + '\n```'}
+    ]});
+    await page.setViewportSize({width:320,height:680});
+    await page.locator('#openTownButler').click();
+    await page.evaluate(() => Object.defineProperty(navigator,'clipboard',{
+      configurable:true, value:{writeText:async value => {window.copiedCode = value;}}
+    }));
+    const pre = page.locator('#piMessages .conversationCode');
+    const toggle = page.locator('#piMessages .messageWrap');
+    const overflow = () => pre.evaluate(e => e.scrollWidth - e.clientWidth);
+    assert.equal(await toggle.innerText(), language === 'en' ? 'Unwrap' : '不换行');
+    assert.equal(await overflow(), 0);
+    await toggle.tap();
+    assert.ok(await overflow() > 0);
+    assert.equal(await toggle.innerText(), language === 'en' ? 'Wrap lines' : '自动换行');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    await page.locator('#piMessages .messageCodeHeader .messageAction').tap();
+    assert.equal(await page.evaluate(() => window.copiedCode), code);
+    await toggle.tap();
+    assert.equal(await overflow(), 0);
+    assert.equal(await pre.textContent(), code);
+  }
+});
+
+test('task links, headings, and dividers belong to the answer, with no quote for unfinished reasoning', async t => {
+  const page = await openPhone(t, {modelReady:true, butlerMessages:[
+    {role:'assistant', content:'<think>S-1</think>\n<think>检查 S-3</think>\n## 已完成\nS-2\n---\n### 接下来\n检查结果'},
+    {role:'assistant', content:'<think>检查 S-1'}
+  ]});
+  await page.locator('#openTownButler').click();
+  const replies = page.locator('#piMessages .piMessage.assistant');
+  assert.equal(await replies.locator('.chatTaskLink').count(), 1);
+  assert.equal(await replies.locator('.chatTaskLink').getAttribute('data-task-id'), '2');
+  assert.deepEqual(await replies.first().locator('h2, h3').allTextContents(), ['已完成', '接下来']);
+  assert.equal(await replies.first().locator('hr').count(), 1);
+  assert.equal(await replies.last().locator('.messageActions button').count(), 0);
+  assert.equal(await replies.last().locator('.messageReasoning').isVisible(), true);
+  assert.equal(await replies.first().locator('.messageReasoning').getAttribute('open'), null);
+});
+
 test('assistant picker and message actions preserve drafts and treat model output as text', async t => {
   const page = await openPhone(t, {modelReady:true, butlerMessages:[{role:'assistant', content:'<think>先检查 <img src=x onerror=alert(1)></think>结果明确。\n\n```js\nconst answer = 42;\n```'}]});
   await page.locator('[data-view="butler"]').click();
@@ -2203,7 +2595,10 @@ test('assistant picker and message actions preserve drafts and treat model outpu
   assert.equal(await page.evaluate(() => window.copiedMessage), 'const answer = 42;');
   await page.locator('#piInput').fill('保留草稿');
   await page.locator('#piMessages .messageActions button').filter({hasText:'引用'}).click();
-  assert.match(await page.locator('#piInput').inputValue(), /^保留草稿\n\n> <think>/);
+  assert.equal(await page.locator('#piInput').inputValue(), '保留草稿\n\n> 结果明确。\n> \n> ```js\n> const answer = 42;\n> ```\n\n');
+  await page.locator('.messageReasoning > summary').click();
+  await page.locator('#piMessages .messageActions button').filter({hasText:'复制'}).click();
+  assert.equal(await page.evaluate(() => window.copiedMessage), '结果明确。\n\n```js\nconst answer = 42;\n```');
   await page.locator('#butlerAssistantPicker').click();
   assert.equal(await page.locator('#butlerAssistantDialog').evaluate(e=>e.open), true);
   if (process.env.BUTLER_QA_DIR) await page.screenshot({path:path.join(process.env.BUTLER_QA_DIR,'butler-assistant-picker.png')});
@@ -2337,4 +2732,189 @@ test('ordinary messages pass note preflight while regeneration never submits a n
  await page.evaluate(()=>{window.noteAttempts=[];AgentBridge.beginNoteCommand=raw=>{noteAttempts.push(JSON.parse(raw));return JSON.stringify({ok:true,data:{handled:false}});};AgentBridge.beginScopedStudioMessage=raw=>AgentBridge.beginStudioMessage(JSON.parse(raw).content);});
  await page.locator('#piMessages').getByRole('button',{name:'重新生成',exact:true}).click();await page.waitForFunction(()=>chatCount===1);assert.deepEqual(await page.evaluate(()=>noteAttempts),[]);
  await page.waitForFunction(()=>!document.querySelector('#piInput').disabled);await page.locator('#piInput').fill('项目进度如何');await page.locator('#sendPi').click();await page.waitForFunction(()=>chatCount===2);assert.equal((await page.evaluate(()=>noteAttempts)).length,1);
+});
+
+test('DeepSeek quick setup fetches /models without tokens, masks saved keys, opens key page and toggles reasoning effort',async t=>{
+ const page=await openPhone(t,{modelReady:true});
+ await page.evaluate(()=>{
+  window.openedKeyPages=[];window.fetchCalls=[];window.profileActions=[];
+  AgentBridge.openModelKeyPage=key=>{openedKeyPages.push(key);return JSON.stringify({ok:true,data:{url:'https://platform.deepseek.com/api_keys'}});};
+  AgentBridge.beginFetchStudioModels=raw=>{fetchCalls.push(JSON.parse(raw));return JSON.stringify({ok:true,data:{operation:{id:951,state:'running'}}});};
+  const prevState=AgentBridge.operationState;
+  AgentBridge.operationState=id=>id===951
+    ? JSON.stringify({ok:true,data:{operation:{id:951,state:'succeeded',baseUrl:'https://api.deepseek.com/v1',models:['deepseek-chat','deepseek-reasoner','deepseek-v4-pro']}}})
+    : prevState(id);
+  const prevAction=AgentBridge.studioModelProfileAction;
+  AgentBridge.studioModelProfileAction=raw=>{
+    const parsed=JSON.parse(raw);profileActions.push(parsed);
+    if(parsed.action==='reasoning'){
+      const snap=JSON.parse(AgentBridge.studioOverview()).data;
+      snap.modelSettings={...snap.modelSettings,reasoningEffort:parsed.value,apiKeyPreview:'sk-12345••••3456'};
+      return JSON.stringify({ok:true,data:snap});
+    }
+    return prevAction(raw);
+  };
+ });
+ await page.locator('[data-view="butler"]').click();
+ await openButlerActions(page);
+ await page.locator('#butlerComposerOptions > summary').click();
+ await page.locator('#butlerThinkingChoices [data-thinking-level="off"]').click();
+ await page.waitForFunction(()=>window.profileActions.length===1);
+ assert.equal(await page.evaluate(()=>profileActions[0].action),'reasoning');
+ assert.equal(await page.evaluate(()=>profileActions[0].value),'off');
+ assert.equal(await page.locator('#butlerThinkingChoices [data-thinking-level="off"]').getAttribute('aria-pressed'),'true');
+
+ await page.locator('#openCloudFromButler').click();
+ assert.match(await page.locator('#modelKeyHint').textContent(),/sk-12345••••3456/);
+ await page.locator('#modelProfileName').fill('');
+ await page.locator('#modelServiceChoices summary').click();
+ await page.locator('[data-model-brand="deepseek"]').click();
+ assert.equal(await page.locator('#modelEndpointDetails').evaluate(e=>e.open),false);
+ assert.equal(await page.locator('#openProviderKeyPage').isVisible(),true);
+ await page.locator('#openProviderKeyPage').click();
+ assert.deepEqual(await page.evaluate(()=>openedKeyPages),['deepseek']);
+ await page.locator('#modelApiKey').fill('sk-1234567890abcdef123456');
+ await page.locator('#fetchStudioModels').click();
+ await page.waitForFunction(()=>!document.getElementById('modelDiscoveryPanel').classList.contains('hidden'));
+ assert.equal((await page.evaluate(()=>fetchCalls)).length,1);
+ assert.match(await page.locator('#modelFetchStatus').textContent(),/不消耗 Token/);
+ await page.locator('#modelDiscoverySearch').fill('reasoner');
+ assert.equal(await page.locator('#modelDiscoveryList button').count(),1);
+ await page.locator('#modelDiscoveryList button').first().click();
+ assert.equal(await page.locator('#modelId').inputValue(),'deepseek-reasoner');
+ await page.locator('#modelReasoningEffort').selectOption('high');
+ await page.locator('#saveModelOnly').click();
+ await page.waitForFunction(()=>window.modelSaves.length===1);
+ assert.equal(await page.evaluate(()=>window.modelSaves[0].name),'DeepSeek · deepseek-reasoner');
+ assert.equal(await page.evaluate(()=>window.modelSaves[0].reasoningEffort),'high');
+});
+
+test('expanded composer keeps selection through undo and dismisses before chat', async t => {
+  const page = await openPhone(t, {modelReady:true});
+  await page.setViewportSize({width:320,height:530});
+  await page.locator('#openTownButler').tap();
+  const input = page.locator('#piInput');
+  const toggle = page.locator('#expandChatDraft');
+  const value = '检查登录状态\n'.repeat(12);
+  await input.fill(value);
+  await input.evaluate(e => { window.savedInput = e; e.setSelectionRange(3,8); });
+  await toggle.tap();
+  assert.ok(await input.evaluate(e => e === window.savedInput && e === document.activeElement && e.clientHeight > 112));
+  await page.locator('#clearChatDraft').tap();
+  await page.locator('#undoChatDraft').tap();
+  assert.equal(await input.inputValue(),value);
+  assert.deepEqual(await input.evaluate(e => [e.selectionStart,e.selectionEnd]),[3,8]);
+  assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+  await page.locator('#clearChatDraft').tap();
+  await input.fill('新的草稿');
+  assert.ok(await page.locator('#undoChatDraft').isHidden());
+});
+
+test('refreshing unchanged phone replies preserves open reasoning in place', async t => {
+  const page = await openPhone(t,{modelReady:true,butlerMessages:[
+    {role:'assistant',content:'<think>检查状态</think>检查完成。'}
+  ]});
+  await page.locator('#openTownButler').tap();
+  await page.locator('.messageReasoning summary').tap();
+  const details = await page.locator('.messageReasoning').elementHandle();
+  await openButlerActions(page);
+  await page.locator('#refreshButler').click();
+  assert.ok(await details.evaluate(e => e.isConnected && e.open));
+});
+
+test('earlier phone messages keep the reader anchored and stay in scope', async t => {
+  const butlerMessages = Array.from({length:44}, (_,i) => ({
+    id:String(i), role:i%2 ? 'assistant' : 'user', content:'第'+i+'条消息'
+  }));
+  butlerMessages.splice(2,0,{role:'user',memoryTaskId:999,content:'其他任务'});
+  const page = await openPhone(t,{modelReady:true,butlerMessages});
+  await page.locator('#openTownButler').tap();
+  const rows = page.locator('#piMessages .piMessage');
+  const earlier = page.locator('#piMessages .earlierMessages');
+  for (const count of [20,40]) {
+    assert.equal(await rows.count(),count);
+    await page.locator('#piMessages').evaluate(e => { e.scrollTop = 0; });
+    await page.waitForTimeout(200);
+    const anchor = await rows.first().elementHandle();
+    const before = (await anchor.boundingBox()).y;
+    await earlier.tap();
+    await page.waitForTimeout(150);
+    assert.ok(Math.abs((await anchor.boundingBox()).y - before) < 2);
+  }
+  assert.equal(await rows.count(),44);
+  assert.equal(await earlier.count(),0);
+  assert.doesNotMatch(await page.locator('#piMessages').innerText(),/其他任务/);
+});
+
+test('muting cancels a pending spoken message and protects typed drafts', async t => {
+  const page = await openPhone(t, {modelReady:true});
+  await page.locator('#openTownButler').tap();
+  await page.locator('#piInput').fill('原来的草稿');
+  await page.locator('#startCall').click();
+  await page.waitForFunction(() => window.voiceCalls.some(call => call[0] === 'start'));
+  await page.evaluate(() => {
+    window.phoneVoice.update({type:'partial',text:'正在识别'});
+    window.phoneVoice.update({type:'final',text:'不应提交',autoSend:true});
+    document.getElementById('callMute').click();
+    window.phoneVoice.update({type:'final',text:'迟到结果',autoSend:true});
+  });
+  await page.waitForTimeout(300);
+  await page.locator('#callEnd').click();
+  assert.equal(await page.evaluate(() => window.chatCount),0);
+  assert.equal(await page.locator('#piInput').inputValue(),'原来的草稿');
+});
+
+test('bundled speech installation and system voice refresh preserve unsaved selection', async t => {
+  const page = await openPhone(t,{offlineVoiceAvailable:true,offlineVoiceInstalled:false,voiceUnavailable:true});
+  await page.evaluate(() => {
+    const bridge = window.AgentBridge;
+    bridge.getOfflineVoiceModelStatus = () => JSON.stringify({ok:true,data:{state:'missing',bundled:true}});
+    bridge.installSpeechData = () => {
+      bridge.getTtsStatus = () => JSON.stringify({ok:true,data:{localReady:true,ready:true}});
+      window.dispatchEvent(new Event('speechEngineChanged'));
+    };
+  });
+  await page.locator('#openTownButler').tap();
+  await openButlerActions(page);
+  await page.locator('#openVoiceSettings').click();
+  await page.locator('[data-voice-provider="sherpa"]').click();
+  assert.equal(await page.locator('#downloadOfflineVoice').innerText(),'安装内置模型');
+  await page.locator('#installSpeechData').click();
+  assert.match(await page.locator('#ttsEngineStatus').innerText(),/已就绪/);
+  assert.equal(await page.locator('[data-voice-provider="sherpa"]').getAttribute('aria-pressed'),'true');
+});
+
+test('official billing and key screens keep the selected API and never receive credentials',async t=>{
+  const page=await openPhone(t);
+  await page.setViewportSize({width:360,height:750});
+  await page.evaluate(()=>{
+    window.pages=[];
+    for(const method of ['openModelBillingPage','openModelKeyPage']) {
+      AgentBridge[method]=(...args)=>{window.pages.push([method,...args]);return JSON.stringify({ok:true});};
+    }
+  });
+  await page.locator('#openTownButler').tap();
+  await openButlerActions(page);
+  await page.locator('#openCloudFromButler').click();
+  for(const provider of ['deepseek','kimi-open']){
+    if(!await page.locator('#modelServiceChoices').evaluate(el=>el.open)) await page.locator('#modelServiceChoices summary').tap();
+    await page.locator('[data-model-brand="'+provider.split('-')[0]+'"]').tap();
+    const billing=page.locator('#openProviderBilling');
+    assert.ok(await page.locator('#modelApiKey').evaluate(el =>
+      el.getBoundingClientRect().bottom <= document.querySelector('.modelSettingsActions').getBoundingClientRect().top));
+    if(process.env.BILLING_SHOTS) await page.screenshot({path:process.env.BILLING_SHOTS+'/'+provider+'.png'});
+    await billing.tap();
+    await page.locator('#modelApiKey').fill('fixture-only');
+    await page.locator('#openProviderKeyPage').tap();
+    assert.deepEqual(await page.evaluate(()=>window.pages.splice(0)),[['openModelBillingPage',provider],['openModelKeyPage',provider]]);
+    assert.equal(await page.locator('#modelApiKey').inputValue(),'fixture-only');
+    assert.equal(await page.locator('#modelProvider').inputValue(),provider);
+    assert.ok(await page.locator('#modelId').inputValue());
+    assert.equal(await page.evaluate(()=>window.modelSaves.length),0);
+  }
+  await page.locator('#modelVariant').selectOption('kimi-code');
+  assert.ok(await page.locator('#openProviderBilling').isHidden());
+  assert.equal(await page.locator('#modelApiKey').inputValue(),'');
 });

@@ -36,6 +36,16 @@
 #cloudForm input:disabled, #cloudForm select:disabled, #cloudForm textarea:disabled { opacity: .65; }
 .modelProviderHint, .modelKeyHint { margin: 8px 0 0; color: var(--muted, #5d6b5c); font-size: 13px; font-weight: 400; line-height: 1.6; overflow-wrap: anywhere; }
 .modelCredentials { display: grid; gap: 16px; }
+.modelFieldHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+.modelFieldHeader label { margin: 0; }
+#cloudForm .modelInlineLink { min-height: 32px; padding: 2px 8px; border: 1px solid var(--line, #d5dacd); border-radius: 6px; background: var(--surface-muted, #f0f1e9); color: var(--primary, #244b39); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.modelFetchRow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+#cloudForm .modelFetchRow .smallAction { min-height: 40px; padding: 6px 12px; border-radius: 8px; font-size: 13px; }
+.modelFetchNote { min-width: 0; flex: 1 1 160px; color: var(--muted, #5d6b5c); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.modelFetchNote.error { color: #8e3d29; }
+.modelDiscoveryPanel { display: grid; gap: 8px; margin-top: 8px; padding: 10px; border: 1px solid var(--line, #d5dacd); border-radius: 10px; background: var(--surface-muted, #f0f1e9); }
+.modelDiscoveryPanel .modelSuggestions { max-height: 168px; overflow-y: auto; margin-top: 0; }
+.modelReasoningRow { display: grid; gap: 7px; }
 .modelKeyHint { margin-top: 6px; }
 .modelEndpointDetails, .modelAdvancedDetails { border-top: 1px solid var(--line, #d5dacd); padding-top: 8px; }
 #cloudForm .modelEndpointDetails > summary, #cloudForm .modelAdvancedDetails > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; list-style: none; cursor: pointer; color: var(--ink, #263b30); font-size: 12px; font-weight: 600; }
@@ -57,3 +67,8 @@
 @media (max-width: 370px) { .modelFormScroll { padding-inline: 16px; } #cloudBackdrop .modelSettingsHeader { padding-inline: 16px; } .modelSettingsActions { padding-inline: 16px; } #cloudForm .modelProviderChoice { font-size: 12px; } }
 @media (min-width: 700px) { #cloudBackdrop .modelSettingsSheet { border-radius: 20px; } }
 @media (prefers-reduced-motion: reduce) { #cloudForm .modelProviderChoice { transition: none; } }
+
+.modelCredentials .modelFieldHeader { flex-wrap: wrap; }
+.modelConsoleLinks { display: flex; gap: 6px; flex-wrap: wrap; }
+#cloudForm .modelConsoleLinks .modelInlineLink { min-height: 42px; padding: 6px 10px; font-size: 13px; border-radius: 10px; }
+#cloudForm #openProviderBilling { color: var(--primary, #165b47); border-color: transparent; background: transparent; }

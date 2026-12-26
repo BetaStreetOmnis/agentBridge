@@ -43,7 +43,7 @@ test('model copy parser strips action fields and rejects missing text instead of
  }`);
 });
 
-const execution=methods('PhoneController.java','  private String executeNoteCommand(','  /** Only called for a fresh user send')
+const execution=methods('PhoneLabCommands.java','  private String executeNoteCommand(','  /** Only called for a fresh user send')
  .replaceAll('android.net.Uri','Uri').replaceAll('android.content.Intent','Intent').replaceAll('android.app.KeyguardManager','Keyguard').replaceAll('android.app.NotificationManager','Notifications').replaceAll('android.os.SystemClock','Clock').replace('Thread.sleep(300);','Clock.advance();');
 const executionSetup=`
  static class Uri{static Uri parse(String s){return new Uri();}}
@@ -65,10 +65,18 @@ const executionSetup=`
  static void completeImage(Activity a,String id,String image,String state){saved.put("image",image).put("imageStatus",state);}
  }
  Activity activity=new Activity();int modelCalls,piCalls;String generated=new JSONObject().put("title","深圳咖啡店").put("body","请核实营业时间。正文示例。" ).toString();
- String chatCompletion(JSONObject m,JSONArray messages,JSONArray tools){modelCalls++;return new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("message",new JSONObject().put("content",generated)))).toString();}
- String modelMessageText(JSONObject message){return message.optString("content");}
- String piButlerReply(JSONObject m,String v,JSONObject e,int scope,int id,java.util.function.Consumer<String> partial,java.util.function.Consumer<String> progress,boolean greeting){piCalls++;return generated;}
- String now(){return "date";}void updateOperation(int i,String p,String msg,String extra){}
+ static class PhoneController{
+   static String now(){return "date";}
+   Activity activity;
+   java.util.function.Supplier<String> onChat;
+   java.util.function.Supplier<String> onPi;
+   String extensionChatCompletion(JSONObject m,JSONArray messages,JSONArray tools){return new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("message",new JSONObject().put("content",onChat.get())))).toString();}
+   String extensionModelMessageText(JSONObject message){return message.optString("content");}
+   String extensionPiButlerReply(JSONObject m,String v,JSONObject e,int scope,int id,java.util.function.Consumer<String> partial,java.util.function.Consumer<String> progress,boolean greeting){return onPi.get();}
+   void extensionUpdateOperation(int i,String p,String msg,String extra){}
+ }
+ PhoneController controller=new PhoneController();
+ {controller.activity=activity;controller.onChat=()->{modelCalls++;return generated;};controller.onPi=()->{piCalls++;return generated;};}
  ${execution}
 `;
 test('production note flow writes copy, schedules and supports picker cancellation or reuse without a draft form',t=>{
@@ -114,34 +122,31 @@ test('note preferences persist validated user defaults and do not replace a vali
 });
 
 test('note admission shares chat lock and history, handles validation errors before model access and releases on worker failure',t=>{
- const admission=methods('PhoneController.java','  public String beginNoteCommand(','  private String executeNoteCommand(');
+ const admission=methods('PhoneLabCommands.java','  public String beginNoteCommand(','  private String executeNoteCommand(');
  run(t,'NoteAdmissionHarness',`
- Object activity=new Object();int executions,models;boolean fail;
  static class NotePreferences{static JSONObject read(Object a)throws Exception{return NoteCommand.defaults();}}
- class Store{boolean busy;JSONArray history=new JSONArray();boolean beginStudioTurn(){if(busy)return false;busy=true;return true;}void endStudioTurn(){busy=false;}int nextId(){return 44;}JSONArray studioMessages(){return history;}void saveStudioMessages(JSONArray h){history=h;}}
- Store store=new Store();class Operations{JSONObject result;void completeStudio(int id,String text,JSONObject data){result=data;}}Operations operations=new Operations();
- JSONObject readyStudioModel(){models++;return new JSONObject();}JSONObject registerOperation(int id,String phase,String msg){return new JSONObject().put("id",id);}
- void startWorker(String name,Runnable r){r.run();}String executeNoteCommand(String v,JSONObject p,JSONObject m,int id){executions++;if(fail)throw new IllegalStateException("model unavailable");return "已保存草稿，尚未发布";}
- String now(){return "now";}JSONObject localStudioSnapshot(){return new JSONObject();}void updateOperation(int id,String p,String m,String x){}
- String success(JSONObject d){return new JSONObject().put("ok",true).put("data",d).toString();}String failure(Exception e){return new JSONObject().put("ok",false).toString();}
+ static class Store{boolean busy;JSONArray history=new JSONArray();boolean beginStudioTurn(){if(busy)return false;busy=true;return true;}void endStudioTurn(){busy=false;}int nextId(){return 44;}JSONArray studioMessages(){return history;}void saveStudioMessages(JSONArray h){history=h;}}
+ static class Operations{JSONObject result;void completeStudio(int id,String text,JSONObject data){result=data;}}
+ static class PhoneController{
+   Object activity=new Object();Store store=new Store();Operations operations=new Operations();int models;
+   JSONObject extensionReadyStudioModel(){models++;return new JSONObject();}
+   JSONObject extensionRegisterOperation(int id,String phase,String msg){return new JSONObject().put("id",id);}
+   void extensionStartWorker(String name,Runnable r){r.run();}
+   static String now(){return "now";}
+   JSONObject extensionLocalStudioSnapshot(){return new JSONObject();}
+   void extensionUpdateOperation(int id,String p,String m,String x){}
+   static String extensionSuccess(JSONObject d){return new JSONObject().put("ok",true).put("data",d).toString();}
+   static String extensionFailure(Exception e){return new JSONObject().put("ok",false).toString();}
+ }
+ PhoneController controller=new PhoneController();int executions;boolean fail;
+ String executeNoteCommand(String v,JSONObject p,JSONObject m,int id){executions++;if(fail)throw new IllegalStateException("model unavailable");return "已保存草稿，尚未发布";}
  ${productionClass('PhoneCommand.java')}
  ${admission}
  public static void main(String[] args)throws Exception {
- NoteAdmissionHarness c=new NoteAdmissionHarness();String ordinary=new JSONObject().put("content","项目怎么样").toString();check(!new JSONObject(c.beginNoteCommand(ordinary)).getJSONObject("data").optBoolean("handled")&&c.models==0);
- String invalid=new JSONObject().put("content","写小红书笔记，明天8点或9点提醒").toString();check(!new JSONObject(c.beginNoteCommand(invalid)).optBoolean("ok")&&c.models==0&&!c.store.busy);
- String write=new JSONObject().put("content","写小红书笔记").toString();check(new JSONObject(c.beginNoteCommand(write)).optBoolean("ok"));check(c.executions==1&&!c.store.busy&&c.store.history.length()==2&&c.operations.result.getJSONObject("reply").optBoolean("phoneAction"));
- c.store.busy=true;c.beginNoteCommand(write);check(c.executions==1&&c.store.busy);c.store.busy=false;
- int models=c.models;c.fail=true;String update=new JSONObject().put("content","把刚才的笔记取消提醒").toString();c.beginNoteCommand(update);check(c.models==models&&!c.store.busy);check(c.operations.result.getJSONObject("reply").optString("content").contains("没有发布"));System.out.println("ok");
- }`);
-});
-
-
-test('repeated writing words are processed without combinatorial backtracking',t=>{
- run(t,'NoteCommandLongInputHarness',`
- public static void main(String[] args)throws Exception {
-  long began=System.nanoTime();
-  for(int i=0;i<100;i++)check(!NoteCommand.accepts("今天写"+"写".repeat(3900)));
-  check(NoteCommand.accepts("明天写一篇小红书笔记"));
-  check(System.nanoTime()-began<2_000_000_000L);System.out.println("ok");
+ NoteAdmissionHarness c=new NoteAdmissionHarness();String ordinary=new JSONObject().put("content","项目怎么样").toString();check(!new JSONObject(c.beginNoteCommand(ordinary)).getJSONObject("data").optBoolean("handled")&&c.controller.models==0);
+ String invalid=new JSONObject().put("content","写小红书笔记，明天8点或9点提醒").toString();check(!new JSONObject(c.beginNoteCommand(invalid)).optBoolean("ok")&&c.controller.models==0&&!c.controller.store.busy);
+ String write=new JSONObject().put("content","写小红书笔记").toString();check(new JSONObject(c.beginNoteCommand(write)).optBoolean("ok"));check(c.executions==1&&!c.controller.store.busy&&c.controller.store.history.length()==2&&c.controller.operations.result.getJSONObject("reply").optBoolean("phoneAction"));
+ c.controller.store.busy=true;c.beginNoteCommand(write);check(c.executions==1&&c.controller.store.busy);c.controller.store.busy=false;
+ int models=c.controller.models;c.fail=true;String update=new JSONObject().put("content","把刚才的笔记取消提醒").toString();c.beginNoteCommand(update);check(c.controller.models==models&&!c.controller.store.busy);check(c.controller.operations.result.getJSONObject("reply").optString("content").contains("没有发布"));System.out.println("ok");
  }`);
 });

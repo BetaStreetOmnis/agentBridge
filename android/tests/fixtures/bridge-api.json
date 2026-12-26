@@ -4,8 +4,8 @@
     ""
   ],
   [
-    "beginNoteCommand",
-    "String payload"
+    "setChatAppearance",
+    "boolean inChat"
   ],
   [
     "studioOverview",
@@ -44,10 +44,6 @@
     "String content"
   ],
   [
-    "beginPhoneCommand",
-    "String payload"
-  ],
-  [
     "beginStudioMessage",
     "String content"
   ],
@@ -58,6 +54,18 @@
   [
     "beginStudioModelCheck",
     ""
+  ],
+  [
+    "beginFetchStudioModels",
+    "String payload"
+  ],
+  [
+    "openModelBillingPage",
+    "String providerKey"
+  ],
+  [
+    "openModelKeyPage",
+    "String providerKey"
   ],
   [
     "saveVoiceService",
@@ -98,6 +106,10 @@
   [
     "setTtsEnginePreference",
     "boolean preferCloud"
+  ],
+  [
+    "installSpeechData",
+    ""
   ],
   [
     "getOfflineVoiceModelStatus",

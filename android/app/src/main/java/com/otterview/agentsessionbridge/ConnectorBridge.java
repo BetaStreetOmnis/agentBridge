@@ -13,8 +13,10 @@ final class ConnectorBridge {
  @JavascriptInterface public String connection(){return client.transportState().toString();}
  @JavascriptInterface public int pairingJob(){int value=latestPairJob;latestPairJob=0;return value;}
  @JavascriptInterface public void scan(){activity.runOnUiThread(activity::startConnectorScan);}
+ @JavascriptInterface public String remoteDesktopApps(){try{return RemoteDesktopLauncher.available(activity.getApplicationContext()).toString();}catch(Exception error){return "{\"apps\":[]}";}}
+ @JavascriptInterface public String openRemoteDesktop(String json){try{JSONObject args=json!=null&&!json.isEmpty()?new JSONObject(json):new JSONObject();return RemoteDesktopLauncher.launch(activity.getApplicationContext(),args).toString();}catch(Exception error){return "{\"ok\":false,\"error\":\"无法启动外部远控\"}";}}
  @JavascriptInterface public String begin(String action,String json){try{
-  if(!Arrays.asList("state","pair","pollPair","forget","status","sessions","session","send","operation","resolveSend","setNetworkCompatibility","setPairingNetworkCompatibility").contains(action)||json.length()>20000)throw new IllegalArgumentException();
+  if(!Arrays.asList("state","pair","pollPair","forget","status","sessions","session","send","operation","resolveSend","setNetworkCompatibility","setPairingNetworkCompatibility","changes","approvals","decideApproval").contains(action)||json.length()>20000)throw new IllegalArgumentException();
   JSONObject args=new JSONObject(json);final int id;synchronized(jobs){if(jobs.size()>=16)throw new IllegalStateException();id=++sequence;jobs.put(id,new JSONObject().put("state","running"));}
   executor.execute(()->{JSONObject result;try{result=new JSONObject().put("ok",true).put("data",client.action(action,args));}catch(Exception error){try{result=publicError(error);}catch(Exception impossible){result=new JSONObject();}}try{synchronized(jobs){jobs.put(id,new JSONObject().put("state","done").put("result",result));}}catch(Exception ignored){}});
   return new JSONObject().put("ok",true).put("id",id).toString();

@@ -2,8 +2,21 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const source=path.resolve(__dirname,'../app/src/main/java/com/otterview/agentsessionbridge');
+const sourceRoots=[
+  source,
+  path.resolve(__dirname,'../app/src/lab/java/com/otterview/agentsessionbridge'),
+  path.resolve(__dirname,'../app/src/core/java/com/otterview/agentsessionbridge'),
+  path.resolve(__dirname,'../app/src/offlineVoice/java/com/otterview/agentsessionbridge'),
+];
+function resolveSource(file){
+  for(const root of sourceRoots){
+    const candidate=path.join(root,file);
+    if(fs.existsSync(candidate))return candidate;
+  }
+  throw new Error('Source file not found in sourceRoots: '+file);
+}
 const javaHome=process.env.JAVA_HOME;
-function methods(file,start,end){const text=fs.readFileSync(path.join(source,file),'utf8');const from=text.indexOf(start),to=text.indexOf(end,from);assert.ok(from>=0&&to>from);return text.slice(from,to);}
+function methods(file,start,end){const text=fs.readFileSync(resolveSource(file),'utf8');const from=text.indexOf(start),to=text.indexOf(end,from);assert.ok(from>=0&&to>from);return text.slice(from,to);}
 // JSON fixture handles model Android's platform objects. These tests exercise
 // production control flow and state; the platform JSON parser is not under test.
 const json=`
@@ -45,8 +58,8 @@ function harness(t,name,body,dependenciesOrImports=[]){const dependencies=Array.
 
 
 function productionClass(file){
-  return fs.readFileSync(path.join(source,file),'utf8')
+  return fs.readFileSync(resolveSource(file),'utf8')
     .replace(/^package .*;\r?\n/m,'').replace(/^import .*;\r?\n/gm,'')
     .replace(/^final class /m,'static final class ');
 }
-module.exports={source,methods,harness,productionClass};
+module.exports={source,sourceRoots,resolveSource,methods,harness,productionClass};

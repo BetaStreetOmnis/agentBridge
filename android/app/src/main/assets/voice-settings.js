@@ -17,6 +17,8 @@ window.VoiceSettings = (() => {
   const dirty = () => JSON.stringify(payload()) !== saved;
   function feedback(message, error = false) { $('voiceTestResult').textContent = message; $('voiceTestResult').classList.toggle('error', error); }
   function controls() {
+    $('installSpeechData').classList.toggle('hidden', typeof AgentBridge.installSpeechData !== 'function' || !(local(provider) || provider === 'doubao'));
+    $('installSpeechData').disabled = busy;
     $('ttsPreview').disabled = dirty() || busy || status.ready === false;
     $('voiceAsrTest').disabled = dirty() || (!status.cloudAvailable && (status.provider === 'doubao' || status.recognitionAvailable === false)) || (busy && $('voiceAsrTest').textContent !== t('结束录音'));
     $('voiceTestStop').disabled = !busy;
@@ -49,10 +51,13 @@ window.VoiceSettings = (() => {
     const percent = active ? Math.min(100, Math.floor((model.downloadedBytes || 0) * 100 / model.totalBytes)) : 0;
     button.classList.toggle('hidden', ready);
     button.disabled = active || busy;
-    button.textContent = t(active ? '下载中…' : failed ? '重试下载' : '下载离线模型');
+    button.textContent = model.bundled ? t(active ? '安装中…' : failed ? '重新安装' : '安装内置模型') : t(active ? '下载中…' : failed ? '重试下载' : '下载离线模型');
     bar.classList.toggle('hidden', !active);
     bar.value = percent;
-    const message = ready ? t('已下载 · 可断网使用')
+    const message = model.bundled && model.state !== 'storage'
+      ? ready ? t('已安装 · 可断网使用') : failed ? t('安装失败，请重新安装模型。')
+        : active ? t('正在校验并安装模型…') : t('已内置，无需联网。请预留 320 MB。')
+      : ready ? t('已下载 · 可断网使用')
       : model.state === 'storage' ? t('手机存储空间不足，请腾出空间再试。')
       : failed ? t('下载失败，请检查网络后重试。')
       : active ? (percent === 100 ? t('正在校验并安装模型…') : t('正在下载模型 · {percent}%').replace('{percent}', percent))
@@ -107,6 +112,21 @@ window.VoiceSettings = (() => {
   }
   function testing(value) { busy = value; controls(); }
   function mount() {
+    $('installSpeechData').addEventListener('click', () => {
+      AgentBridge.installSpeechData();
+      feedback(t('在系统中安装对应语言的语音包，返回后请试听。'));
+    });
+    window.addEventListener('speechEngineChanged', () => {
+      if ($('voiceBackdrop').classList.contains('hidden')) return;
+      const result = JSON.parse(AgentBridge.getTtsStatus());
+      if (!result.ok) return;
+      status.localReady = result.data.localReady;
+      status.ready = result.data.ready;
+      if (local(status.provider) || status.provider === 'doubao') {
+        $('ttsEngineStatus').textContent = t(status.localReady ? '本机声音已就绪' : '本机声音不可用');
+      }
+      controls();
+    });
     $('downloadOfflineVoice').addEventListener('click', () => offlineModel(true));
     if (window.OfficeI18n.language === 'en') {
       const overseas = document.querySelector('[data-voice-region="overseas"]');

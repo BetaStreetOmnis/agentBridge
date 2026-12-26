@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <queries>
+    <package android:name="com.xingin.xhs" />
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.LAUNCHER" />
+    </intent>
+  </queries>
+  <application>
+    <activity android:name=".NoteImageActivity" android:exported="false" />
+    <activity android:name=".NoteTasksActivity" android:exported="false" />
+    <service
+        android:name=".NoteReminderService"
+        android:exported="true"
+        android:permission="android.permission.BIND_JOB_SERVICE" />
+    <service
+        android:name=".PhoneActionService"
+        android:exported="true"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+        android:label="@string/phone_actions_label">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data
+          android:name="android.accessibilityservice"
+          android:resource="@xml/phone_actions_accessibility" />
+    </service>
+    <!-- Repeat foregroundServiceType attributes from main so Android Lint's
+         single-manifest ForegroundServiceType detector resolves them for lab. -->
+    <service
+        android:name=".ManagedButlerService"
+        android:foregroundServiceType="specialUse" />
+    <service
+        android:name=".TaskForegroundService"
+        android:foregroundServiceType="dataSync" />
+  </application>
+</manifest>

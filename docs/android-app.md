@@ -28,6 +28,13 @@ android/app/build/outputs/apk/en/debug/app-en-debug.apk (English)
 - Local office-town UI in `android/app/src/main/assets/`.
 - Pixel employee sprites, desks, status bubbles, and state animations matching
   the web office town.
+- First-time setup keeps the full scan guide. Once a computer is present,
+  the computer and chat shortcuts sit side by side above the employee count.
+  The computer shortcut follows the active scan, pairing or session-list state.
+- Chat uses the same composer for shared desktop sessions and the phone model.
+  The microphone and Send share the rightmost position. Tap a long code block's
+  wrap control to check original indentation. Copy and quote skip leading
+  reasoning blocks, and only the answer creates shortcuts to known tasks.
 - Compact office actions: discover tasks, collapse, and a disclosure for
   connection tests, editing, and deletion. Titles and summaries use up to two lines.
 - Last connection-check timestamps are separate from configuration edits.
@@ -120,10 +127,16 @@ android/app/build/outputs/apk/en/debug/app-en-debug.apk (English)
 - Optional secure public access through FRP. Each machine can be set to
   `off`, `auto`, or `public`; private machines use STCP tunnels and do not
   expose their SSH ports to the internet.
-- The office uses cream surfaces, forest-green accents and pixel employees.
-  Butler chat appears before collapsible confirmation and planning sections.
-- Butler chat uses a fixed bottom composer, quick prompts, immediate local
-  message echo, a typing indicator, and optional speech playback in the edition’s language.
+- The office and chat share warm paper, forest-green controls and pixel employees.
+  Select the office, town map or workstation in **Settings → Appearance**.
+  New chats show the selected scene until the first message. The assistant's
+  portrait stays in the header while reading. Tap the portrait or title to switch
+  assistants, or tap **+** to append a suggestion to the current draft.
+  Each desktop session keeps its own draft. Only Send submits the suggestion.
+- Short chats start below the title. To place them at the bottom, open
+  **⋯ → 对话设置 → 短对话靠近输入框**. Tap a sent bubble to copy or quote it.
+  Scroll up to read earlier messages while replies stream in. The down arrow
+  returns to the latest reply.
 - The butler model is called directly from Android using an OpenAI-compatible
   `/chat/completions` endpoint. There is no Hub address, Hub token, device
   upload, or desktop Hub round trip.
@@ -246,7 +259,40 @@ uses TLS, a strong random server token, and a unique STCP secret per machine.
 
 ## Butler voice setup
 
-Voice needs no self-hosted server. In **语音设置 → 云端语音配置**, save a
+Offline speech input requires a 64-bit ARM phone and a build with
+`-PofflineVoice=true`. Open **管家 → 更多 → 语音设置 → 本机离线识别**.
+
+- For **安装内置模型**, allow 320 MB of free storage. Installation works without a network connection.
+- For **下载离线模型**, use a stable connection for the 129 MB download.
+- If the offline option is disabled, check the phone architecture and APK edition.
+
+Wait for installation to finish, save the voice setting and tap **测试识别**.
+Speak after the recording prompt. For speech output, tap **安装或管理系统语音包**,
+install a voice for the app language in Android's default speech engine, then
+return to the app and preview it. Available languages and downloads depend on
+the engine installed on the phone.
+
+To build the self-contained variant, supply the verified release pack using
+`-PofflineVoice=true -PofflineVoicePack=/absolute/path/to/xasr-zh-en-int8-v1.zip`.
+The build and the app both verify the pack digest before installation.
+
+The
+[X-ASR Chinese and English model](https://huggingface.co/GilgameshWind/X-ASR-zh-en)
+runs on the phone's CPU with sherpa-onnx and gives extra weight to tool names
+such as Codex and Qoder. Once downloaded, it needs no API key or network and
+does not send microphone audio to a server. Playback uses Android's installed TTS voice;
+offline recognition does not make an online Butler chat model or remote
+computer connection work offline.
+
+Voice needs no self-hosted server. To use cloud recognition instead, in
+**语音设置 → 国内服务 → 火山引擎 · 豆包语音**,
+save the API key for a Doubao Voice project with
+[Streaming Speech Recognition 2.0 (hourly)](https://docs.volcengine.com/docs/doubao-voice/bidirectional-streaming-automatic-speech-recognition-websocket?lang=zh)
+enabled. Tap **测试识别**, speak, and tap **结束录音** to confirm the transcript.
+Doubao receives the recorded audio; playback uses the phone's voice engine.
+The chat model keeps its own configuration.
+
+Alternatively, choose **阿里云百炼** and save a
 DashScope (阿里云百炼) Beijing-region API key to enable streaming recognition
 (`paraformer-realtime-v2`), fallback cloud recognition (`qwen3-asr-flash`) and
 cloud speech (`qwen3-tts-flash`). The text model can use another provider. With
@@ -264,8 +310,8 @@ with configuration, permission and quota hints.
 ## Release
 
 The published APK is at
-<https://github.com/BetaStreetOmnis/agentbridge/releases/latest/download/agentbridge.apk>,
-linked from the download page at <https://betastreetomnis.github.io/agentBridge/>.
+<https://github.com/otterview-labs/agentbridge/releases/latest/download/agentbridge.apk>,
+linked from the download page at <https://otterview-labs.github.io/agentBridge/>.
 Both are stable permalinks: the release URL always resolves to the newest
 release, so neither has to be updated when a version ships. The page itself
 is served from the `gh-pages` branch; its source is not part of this
@@ -347,6 +393,6 @@ The Chinese edition keeps the existing `com.otterview.agentsessionbridge` applic
 
 UI controls, native progress/error messages and model-generated butler replies and draft suggestions use the edition’s language. System speech recognition and playback use zh-CN or en-US; cloud ASR and TTS also receive the selected language. Original task names, session output, human messages and saved history are not translated.
 
-Download [Chinese APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge-zh.apk) or [English APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge-en.apk).
+Download [Chinese APK](https://github.com/otterview-labs/agentBridge/releases/latest/download/agentbridge-zh.apk) or [English APK](https://github.com/otterview-labs/agentBridge/releases/latest/download/agentbridge-en.apk).
 
 The product has two aims: collect scattered AI work and records in one place, and eventually let agents manage routine tasks within user-defined boundaries. The current butler queries tasks and discusses progress. Autonomous task dispatch is not implemented in this release.

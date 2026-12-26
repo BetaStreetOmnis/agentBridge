@@ -1,9 +1,10 @@
 /* Desktop projections stay separate from SSH tasks and never persist credentials. */
 window.ConnectorTown = {
-  create({ $, t, element, gameSprite, uiIcon, actionButton, renderMessage, render, toast, state }) {
+  create({ $, t, element, gameSprite, uiIcon, actionButton, renderMessage, openTownChat, render, toast, state }) {
     let data = { paired: false, sessions: [], pending: [] }, choice = '', computer = '', local = false, preferred = '';
     let loading = '', failed = '', lastLoad = '';
     const messageDrafts = new Map();
+    let renderedKey = '', renderedRows = [];
     const draftKey = () => data.paired && !local ? `${computer}:${choice}` : 'phone';
     const api = () => window.phoneConnector;
     const session = () => data.sessions.find(item => item.id === choice);
@@ -28,6 +29,12 @@ window.ConnectorTown = {
         else if (data.sessions.length === 1) choice = data.sessions[0].id;
       }
       if (previousDraft !== draftKey()) $('piInput').value = messageDrafts.get(draftKey()) || '';
+      // A desktop heartbeat can update the picker without replacing the phone
+      // conversation, including an in-progress edit or expanded reasoning.
+      if (state.view === 'butler' && previousDraft === 'phone' && !active()) {
+        source();
+        return;
+      }
       render();
       if (state.view === 'butler') void load();
     }
@@ -49,28 +56,50 @@ window.ConnectorTown = {
     function source() {
       const row = $('butlerSourceRow'), select = $('butlerSource');
       row.hidden = !data.paired;
-      select.replaceChildren();
-      if (!data.paired) return;
-      const blank = element('option', '', t('选择聊天对象')); blank.value = ''; select.append(blank);
-      const phone = element('option', '', t('手机管家（自选模型）')); phone.value = 'phone'; select.append(phone);
-      for (const item of data.sessions) {
-        const option = element('option', '', `${item.agent || 'Agent'} · ${item.title || t('未命名任务')} · ${t(item.canReply ? '可回复' : '只读')}`);
-        option.value = item.id; select.append(option);
+      if (!data.paired) {
+        if (select.options.length) select.replaceChildren();
+        select.disabled = false;
+        return;
+      }
+      // Leave options alone when only connection progress or a reply changed.
+      if (!select.options.length) {
+        select.append(new Option(t('选择聊天对象'), ''), new Option(t('手机管家（自选模型）'), 'phone'));
+      }
+      while (select.options.length > data.sessions.length + 2) select.lastElementChild.remove();
+      for (const [index, item] of data.sessions.entries()) {
+        const title = item.title || t('未命名任务'), agent = item.agent || 'Agent';
+        const status = t(item.canReply ? '可回复' : '只读');
+        const current = select.options[index + 2];
+        if (current?.value === item.id && current.dataset.title === title
+            && current.dataset.agent === agent && current.dataset.status === status) continue;
+        const option = new Option(`${agent} · ${title} · ${status}`, item.id);
+        Object.assign(option.dataset, {title, agent, status});
+        if (current) current.replaceWith(option);
+        else select.append(option);
       }
       select.value = local ? 'phone' : choice;
-      select.disabled = data.busy || !!loading || state.sending;
+      const disabled = data.busy || !!loading || state.sending;
+      if (select.disabled !== disabled) select.disabled = disabled;
     }
-    function selectSource(value) {
+    function selectSource(value, fromOffice = false) {
       if (!data.paired || data.busy || loading || state.sending || state.callMode) return false;
+      if (value !== 'phone' && !data.sessions.some(item => item.id === value)) return false;
+      if (local ? value === 'phone' : value === choice) return true;
       messageDrafts.set(draftKey(), $('piInput').value);
+      state.chatUserAway = state.chatHasNewContent = false;
+      state.chatScrollLockUntil = 0;
+      state.followChat = true;
       local = value === 'phone'; choice = local ? choice : value;
       $('piInput').value = messageDrafts.get(draftKey()) || '';
-      preferred = local ? '' : choice; remember(local ? 'phone' : choice); failed = ''; lastLoad = ''; render(); void load();
+      preferred = local ? '' : choice; remember(local ? 'phone' : choice); failed = ''; lastLoad = '';
+      // Entering from a desk will render and load once in the chat view.
+      if (!fromOffice) { render(); void load(); }
       return true;
     }
     $('butlerSource').addEventListener('change', event => selectSource(event.target.value));
     function office(container) {
       if (!data.paired) return false;
+      const officeId = computer;
       const article = element('article', 'office gameOffice connectorOffice');
       if (state.scene === 'map') {
         const map = element('section', 'townMap connectorTownMap'); map.setAttribute('aria-label', t('电脑地图'));
@@ -110,7 +139,13 @@ window.ConnectorTown = {
             element('span', 'employeeSub', data.online ? (item.canReply ? t('沿用电脑模型，继续当前任务') : (item.replyReason || t('点击查看电脑会话'))) : t('上次同步的会话，连接后可查看')),
             element('span', 'stateChip', `${item.agent || 'Agent'} · ${t(item.canReply ? '可回复' : '只读')}`));
           const arrow = element('span', 'employeeOpen'); arrow.append(uiIcon('arrow'));
-          card.append(stage, info, arrow); card.addEventListener('click', () => api().openSession(item.id)); floor.append(card);
+          card.append(stage, info, arrow);
+          card.addEventListener('click', () => {
+            if (!card.isConnected || officeId !== computer) return;
+            if (!selectSource(item.id, true)) { toast(t('请稍等，当前对话正在处理')); return; }
+            openTownChat(card);
+          });
+          floor.append(card);
         });
         employees.append(floor);
       }
@@ -120,11 +155,19 @@ window.ConnectorTown = {
       source();
       for (const id of ['butlerAttentionDetails', 'butlerPlanDetails', 'openManaged']) $(id).classList.toggle('hidden', active());
       $('butler').dataset.source = active() ? 'desktop' : 'phone';
-      $('connectionHint').classList.toggle('desktopNotice', !!(active() && (failed || pending() || !data.online || !session() || !session().canReply)));
-      if (!active()) return false;
+      if (!active()) {
+        $('connectionHint').classList.remove('desktopNotice');
+        renderedKey = ''; renderedRows = [];
+        return false;
+      }
       const selected = session(), kept = pending(), ready = !!selected && data.online && selected.canReply;
-      $('piAvatar').replaceChildren(gameSprite('pi')); $('butler').dataset.modelReady = String(ready);
-      $('piSheetTitle').textContent = t('小镇管家');
+      const agent = selected ? selected.agent || 'Agent' : '';
+      const label = selected?.agent ? window.ButlerWorkspace.agentLabel(agent) : '';
+      $('piInput').placeholder = !label ? t('回复电脑助手…') : document.documentElement.lang.startsWith('en')
+        ? 'Message ' + label + '…' : '给 ' + label + ' 发消息…';
+      window.ButlerWorkspace.setPortrait(agent, gameSprite);
+      $('butler').dataset.modelReady = String(ready);
+      $('piSheetTitle').textContent = selected?.title || t('选择电脑助手');
       $('piMeta').textContent = data.computer?.name || t('电脑助手');
       $('butlerEmployeeName').textContent = selected?.title || t('选择电脑助手'); $('butlerEmployeeName').disabled = false;
       $('butlerEmployeeSub').textContent = selected && !selected.canReply ? (selected.replyReason || t('当前员工仅支持查看历史消息，请切换可回复的电脑助手。')) : (selected?.replyNotice || t('沿用所选会话的上下文和电脑模型。'));
@@ -135,23 +178,58 @@ window.ConnectorTown = {
         ? '上一条发送尚未确认，请先查看发送状态' : '电脑助手正在回复…') : !data.online ? data.status || t('连接待恢复')
         : !selected ? t('选择一个已分享的会话作为电脑助手。') : !selected.canReply
         ? (session()?.replyReason || t('当前会话只读：该工具尚未接入回复，或会话状态不满足条件。')) : t('已使用电脑模型，可以直接发消息。')), false);
-      $('checkButlerModel').textContent = t(kept ? '查看发送状态' : data.online ? '刷新对话' : '重新连接');
+      $('checkButlerModel').textContent = t(kept ? '查看发送状态' : !selected && data.online && data.sessions.length ? '选择聊天对象' : data.online ? '刷新对话' : '重新连接');
+      $('connectionHint').classList.toggle('desktopNotice', !!(failed || kept || !data.online || !selected && !data.sessions.length || selected && !selected.canReply));
       $('checkButlerModel').disabled = data.busy || !!loading || state.sending;
-      const chat = $('piMessages'), follow = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
-      const scroll = chat.scrollTop; chat.replaceChildren();
+      const chat = $('piMessages'), key = draftKey();
+      const switched = key !== renderedKey;
+      const follow = switched || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
+      if (switched) {
+        renderedRows = [];
+        renderedKey = key;
+        state.chatUserAway = state.chatHasNewContent = false;
+        state.chatScrollLockUntil = 0;
+      }
       const current = data.conversation?.computerId === computer && data.conversation?.sessionId === choice ? data.conversation : null;
       const messages = (current?.messages || []).filter(item => ['user', 'assistant'].includes(item.role));
-      if (messages.length) messages.forEach(item => chat.append(renderMessage(item.role, item.text || '')));
-      else {
-        const welcome = element('div', 'chatWelcome');
-        welcome.append(element('h4', '', t(!data.online ? '正在连接电脑助手' : selected ? '直接和电脑助手聊聊' : '用电脑上的模型继续聊')),
-          element('p', '', t(selected ? '这里显示所选会话的消息；手机不需要再填 API Key。' : '选择上方的电脑会话，无需在手机重复配置模型。')));
-        chat.append(welcome);
+      if (kept && !messages.some(item => item.role === 'user' && item.text === kept.text)) {
+        messages.push({role: 'user', text: kept.text});
       }
-      if (kept && !messages.some(item => item.role === 'user' && item.text === kept.text)) chat.append(renderMessage('user', kept.text));
-      $('butler').classList.toggle('hasConversation', !!(messages.length || kept));
+      // Keep unchanged DOM, selection, code scroll and expanded reasoning on heartbeats.
+      let unchanged = 0;
+      while (unchanged < messages.length && unchanged < renderedRows.length) {
+        const old = renderedRows[unchanged], item = messages[unchanged];
+        if (old.role !== item.role || old.text !== item.text || old.agent !== agent) break;
+        unchanged++;
+      }
+      const changed = switched || unchanged !== messages.length || unchanged !== renderedRows.length;
+      if (changed || !messages.length) {
+        while (chat.childElementCount > unchanged) chat.lastElementChild.remove();
+        renderedRows.length = unchanged;
+        for (let i = unchanged; i < messages.length; i++) {
+          const {role, text} = messages[i];
+          chat.append(renderMessage(role, text || '', agent));
+          renderedRows.push({role, text, agent});
+        }
+        if (!messages.length) {
+          const welcome = element('div', 'chatWelcome');
+          welcome.append(window.ButlerWorkspace.welcomeScene(agent ? gameSprite(agent) : null));
+          welcome.append(element('h4', '', !data.online ? t('正在连接电脑助手') : selected ? label || t('电脑助手') : t('选择电脑助手')));
+          if (ready) {
+            welcome.append(element('p', '', selected.title || t('直接和电脑助手聊聊')));
+            window.ButlerWorkspace.welcomeActions(welcome, true);
+          }
+          if (!selected && data.sessions.length) welcome.append(actionButton(t('选择聊天对象'), choose, 'chatSetupAction'));
+          chat.append(welcome);
+        }
+        if (follow) chat.scrollTop = chat.scrollHeight;
+        else state.chatHasNewContent = true;
+      }
+      $('butler').classList.toggle('hasConversation', !!messages.length);
+      $('butler').dataset.emptyChat = String(!messages.length);
+      $('chatComposerStatus').textContent = $('butlerConnectionText').textContent;
       $('sendPi').disabled = !canSend() || !$('piInput').value.trim();
-      requestAnimationFrame(() => { chat.scrollTop = follow ? chat.scrollHeight : scroll; });
+      state.followChat = false;
       void load(); return true;
     }
     async function send() {
@@ -166,19 +244,17 @@ window.ConnectorTown = {
       finally { state.sending = false; render(); }
       return true;
     }
-    return { update, active, canSend, office, butler, send, refresh, source,
+    function choose() {
+      $('butlerActions').open = false;
+      $('butlerAssistantPicker').click();
+    }
+    return { update, active, canSend, office, butler, send, refresh, source, draftKey,
       count: () => data.paired ? data.sessions.length : 0,
       paired: () => data.paired,
       usePhone: () => selectSource('phone'),
       online: () => !!data.online,
-      choose: () => {
-        const select = $('butlerSource');
-        select.focus();
-        if (!select.disabled) {
-          try { select.showPicker?.(); } catch (_) { /* The focused selector remains available. */ }
-        }
-      },
-      inspect: () => pending() ? api().openSession(choice) : void refresh()
+      choose,
+      inspect: () => pending() ? api().openSession(choice) : !choice && data.online && data.sessions.length ? choose() : void refresh()
     };
   }
 };

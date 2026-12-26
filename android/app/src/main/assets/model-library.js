@@ -38,7 +38,7 @@
   }
   function mount(callbacks) {
     api=callbacks;
-    if(document.documentElement.lang.startsWith('en')) { $('modelProfileNameLabel').firstChild.textContent='Configuration name';$('modelProfileName').placeholder='For example: Daily chat, Coding'; }
+    if(document.documentElement.lang.startsWith('en')) { $('modelProfileNameLabel').firstChild.textContent='Configuration name';$('modelProfileName').placeholder='Auto-named from provider and model if blank'; }
     section=node('section','modelLibrary');
     section.append(node('h3','',tx('我的模型','My models')));
     const controls=node('div','modelLibraryControls');
@@ -51,5 +51,5 @@
     const status=node('p');status.id='modelLibraryStatus';status.setAttribute('role','status');section.append(status);
     document.querySelector('#cloudForm .modelFormScroll').prepend(section);
   }
-  global.ModelLibrary={mount,render,profiles,choose};
+  global.ModelLibrary={mount,render,profiles,choose,activeId: () => api?.get()?.modelSettings?.profileId};
 })(window);

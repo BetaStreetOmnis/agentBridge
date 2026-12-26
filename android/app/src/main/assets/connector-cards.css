@@ -1,0 +1,264 @@
+/* Structured ApprovalCard, compact ChangeCard, and External Remote Desktop launcher */
+.connectorCardsSlot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+
+.connectorCardsSlot:empty {
+  display: none;
+  margin: 0;
+}
+
+/* Anti-misclick ApprovalCard */
+.approvalCard {
+  border: 1px solid #d97706;
+  background: rgba(217, 119, 6, 0.06);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.approvalCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.approvalBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: #b45309;
+}
+
+.approvalToolMeta {
+  font-size: 12px;
+  opacity: 0.75;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.approvalDesc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.approvalCommandWell {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.06);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.approvalActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.approvalBtn {
+  min-height: 40px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: #ffffff;
+  color: inherit;
+}
+
+.approvalBtn.reject {
+  color: #b91c1c;
+  border-color: rgba(185, 28, 28, 0.35);
+}
+
+.approvalBtn.allow {
+  background: #111827;
+  color: #ffffff;
+  border-color: #111827;
+}
+
+.approvalBtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* 3-row compact ChangeCard */
+.changeCard {
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: rgba(15, 23, 42, 0.025);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.changeCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.changeCardTitle {
+  font-weight: 600;
+}
+
+.changeTotals {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.diffAdd {
+  color: #15803d;
+}
+
+.diffDel {
+  color: #b91c1c;
+}
+
+.changeRows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.changeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.72);
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+}
+
+.changeRow:active {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.changeFileInfo {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.changeFileName {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.changeFileDir {
+  font-size: 11px;
+  opacity: 0.65;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.changeRowStats {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.changeCopiedTag {
+  font-size: 11px;
+  color: #0f766e;
+  font-weight: 600;
+}
+
+.changeExpandBtn {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #2563eb;
+  cursor: pointer;
+}
+
+/* External Remote Desktop panel */
+.remoteDesktopPanel {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: rgba(15, 23, 42, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.remoteDesktopPanel[hidden] {
+  display: none;
+}
+
+.remoteDesktopHint {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.remoteDesktopInputRow {
+  display: flex;
+  gap: 8px;
+}
+
+.remoteDesktopInputRow input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  font-size: 13px;
+}
+
+.remoteDesktopApps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.remoteDesktopStatus {
+  margin: 0;
+  font-size: 12px;
+  color: #0f766e;
+}

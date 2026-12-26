@@ -30,7 +30,11 @@
     chatProgress: null,
     failedChat: null,
     chatNotices: [],
+    chatUserAway: false,
+    chatHasNewContent: false,
+    chatScrollLockUntil: 0,
     modelChecking: false,
+    modelFetching: false,
     modelSaving: false,
     machineSaving: false,
     modelCheckError: '',
@@ -63,23 +67,38 @@
   });
   const voicePointer = { id: null, x: 0, y: 0, startedAt: 0, cancelArmed: false };
   let chatLayoutFrame = null;
+  let chatLayoutWidth = 0;
+  let chatRenderVersion = 0;
+  const phoneRows = new WeakMap();
+  const phonePageSize = 20;
+  let historyScope, visibleHistory = phonePageSize;
+  let measuredDraft, measuredWidth, measuredHeight = 48;
+  let townReturn = null;
+  let draftContext, clearedDraft, undoDraftTimer;
+  const touchComposer = window.matchMedia('(pointer: coarse)');
   const agentNames = { codex: 'Codex', 'claude-code': 'Claude', gemini: 'Gemini', opencode: 'OpenCode' };
   const $ = (id) => document.getElementById(id);
   console.log('phone-controller bootstrap');
-  const desktopTown = ConnectorTown.create({ $, t, element, gameSprite, uiIcon, actionButton, renderMessage: createChatMessage, render, toast, state });
+  const desktopTown = ConnectorTown.create({ $, t, element, gameSprite, uiIcon, actionButton, renderMessage: createChatMessage, openTownChat, render, toast, state });
 
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => selectView(tab.dataset.view));
   });
   $('townButlerAvatar').appendChild(gameSprite('pi'));
-  $('openTownButler').addEventListener('click', () => {
+  $('openTownButler').addEventListener('click', event => openTownChat(event.currentTarget));
+  function openTownChat(trigger) {
+    townReturn = { session: trigger.dataset.sessionId, top: window.scrollY };
     selectView('butler');
-    document.querySelector('.tab[data-view="butler"]').focus({ preventScroll: true });
-  });
+    $('backToTown').focus({ preventScroll: true });
+  }
   $('attentionCount').addEventListener('click', () => selectView('todo'));
   $('cloudState').addEventListener('click', () => { if (desktopTown.active()) { selectView('butler'); desktopTown.choose(); } else openCloudSheet(); });
   $('backgroundState').addEventListener('click', showBackgroundJobs);
   $('openAppearance').addEventListener('click', () => {
+    renderAppearance();
+    openSheet('appearanceBackdrop');
+  });
+  $('openAppearanceFromButler').addEventListener('click', () => {
     renderAppearance();
     openSheet('appearanceBackdrop');
   });
@@ -93,9 +112,27 @@
     button.addEventListener('click', () => setOfficeScene(button.dataset.sceneChoice));
   });
   $('openCloudFromButler').addEventListener('click', openCloudSheet);
+  $('backToTown').addEventListener('click', leaveChat);
+  function leaveChat() {
+    const origin = townReturn;
+    townReturn = null;
+    selectView('offices');
+    const target = origin?.session
+      ? Array.from(document.querySelectorAll('.employee[data-source="desktop"]'))
+        .find(card => card.dataset.sessionId === origin.session)
+      : origin ? $('openTownButler') : null;
+    if (origin) window.scrollTo({ top: origin.top, behavior: 'instant' });
+    (target || document.querySelector('.tab[data-view="butler"]')).focus({ preventScroll: true });
+  }
   $('refreshButler').addEventListener('click', () => desktopTown.active() ? void desktopTown.refresh() : void loadStudio());
   ModelProviders.mount();
   $('testModelConnection').addEventListener('click', checkModelConnection);
+  $('fetchStudioModels').addEventListener('click', () => void fetchStudioModels());
+  $('openProviderKeyPage').addEventListener('click', () => openProviderPage(false));
+  $('openProviderBilling').addEventListener('click', () => openProviderPage(true));
+  document.querySelectorAll('#butlerThinkingChoices [data-thinking-level]').forEach(button => {
+    button.addEventListener('click', () => void setButlerThinkingLevel(button.dataset.thinkingLevel));
+  });
   $('cloudForm').addEventListener('submit', saveCloudConnection);
   $('saveModelOnly').addEventListener('click', event => void saveCloudConnection(event, false));
   $('applyModelConfig').addEventListener('click', importModelConfig);
@@ -109,27 +146,105 @@
   $('openManaged').addEventListener('click', () => openManagedSheet());
   $('manageTask').addEventListener('click', () => openManagedSheet(state.currentTaskId));
   $('refreshManaged').addEventListener('click', () => void refreshManaged());
+  const managedPresets = {
+    observe: {
+      allowReplies: false,
+      maxReplies: 1,
+      minutes: 120,
+      rules: '只观察进度，有卡点或需要我做决定时提醒我，不自动回复。'
+    },
+    develop: {
+      allowReplies: true,
+      maxReplies: 4,
+      minutes: 180,
+      rules: '按已确认的方案继续开发并补齐测试；不改需求范围，不对外发布，遇新方案先问我。'
+    },
+    debug: {
+      allowReplies: true,
+      maxReplies: 6,
+      minutes: 120,
+      rules: '持续定位报错并修复，直到核心测试通过；避免无关重构，卡住超过两轮先问我。'
+    }
+  };
+  document.querySelectorAll('[data-managed-preset]').forEach(chip => {
+    chip.addEventListener('click', () => {
+      const preset = managedPresets[chip.dataset.managedPreset];
+      if (!preset) return;
+      $('managedRules').value = t(preset.rules);
+      $('managedAllowReplies').checked = preset.allowReplies;
+      $('managedMaxReplies').value = String(preset.maxReplies);
+      $('managedMinutes').value = String(preset.minutes);
+      document.querySelectorAll('[data-managed-preset]').forEach(item => item.classList.toggle('active', item === chip));
+      toast(t('已套用跟进策略，可按需微调'));
+    });
+  });
   $('toggleManaged').addEventListener('click', async () => {
-    await managedRequest('setManagedEnabled', !state.managed?.enabled);
+    const nextEnabled = !state.managed?.enabled;
+    const ok = await managedRequest('setManagedEnabled', nextEnabled);
+    if (ok) toast(t(nextEnabled ? '手机管家已开启跟进' : '手机管家已暂停跟进'));
   });
   $('managedBackend').addEventListener('change', renderManagedBackend);
   $('saveOpenHands').addEventListener('click', async () => {
     const result = await managedRequest('saveOpenHandsConfig', JSON.stringify({endpoint:$('ohEndpoint').value,apiKey:$('ohApiKey').value}));
-    if (result) $('ohApiKey').value = '';
+    if (result) { $('ohApiKey').value = ''; toast(t('OpenHands 连接已保存')); }
   });
   $('managedForm').addEventListener('submit', async event => {
     event.preventDefault();
-    await managedRequest('addManagedJob', JSON.stringify({backend:$('managedBackend').value,taskId:Number($('managedTaskId').value),
+    const ok = await managedRequest('addManagedJob', JSON.stringify({backend:$('managedBackend').value,taskId:Number($('managedTaskId').value),
       conversationId:$('ohConversationId').value.trim(),goal:$('managedGoal').value,rules:$('managedRules').value,
       allowReplies:$('managedAllowReplies').checked,maxReplies:Number($('managedMaxReplies').value),minutes:Number($('managedMinutes').value)}));
+    if (ok) {
+      $('managedGoal').value = '';
+      $('newManagedJob').open = false;
+      document.querySelectorAll('[data-managed-preset]').forEach(item => item.classList.remove('active'));
+      toast(t('已加入持续跟进队列'));
+    }
   });
   $('checkButlerModel').addEventListener('click', () => desktopTown.active() ? desktopTown.inspect() : checkModelConnection());
+  $('voiceForm').addEventListener('submit', event => event.preventDefault());
   VoiceSettings.mount();
   $('saveVoiceService').addEventListener('click', () => saveVoiceService(false));
   $('voiceAsrTest').addEventListener('click', testVoiceRecognition);
   $('voiceTestStop').addEventListener('click', () => stopVoiceSettingsTest(true));
   $('clearVoiceService').addEventListener('click', () => saveVoiceService(true));
   $('sendPi').addEventListener('click', sendPiMessage);
+  $('sendPi').addEventListener('pointerdown', event => {
+    if (!state.sending) event.preventDefault();
+  });
+  for (const id of ['clearChatDraft', 'undoChatDraft', 'expandChatDraft']) {
+    $(id).addEventListener('pointerdown', event => event.preventDefault());
+  }
+  $('expandChatDraft').addEventListener('click', () => {
+    setDraftExpanded(!draftExpanded());
+    autoResizeChatInput();
+    $('piInput').focus({ preventScroll: true });
+  });
+  $('clearChatDraft').addEventListener('click', () => {
+    if (state.sending) return;
+    const input = $('piInput');
+    forgetClearedDraft();
+    clearedDraft = {
+      value: input.value, start: input.selectionStart, end: input.selectionEnd,
+      scroll: input.scrollTop, expanded: draftExpanded()
+    };
+    input.value = '';
+    autoResizeChatInput();
+    input.focus({ preventScroll: true });
+    $('undoChatDraft').hidden = false;
+    undoDraftTimer = setTimeout(forgetClearedDraft, 7000);
+  });
+  $('undoChatDraft').addEventListener('click', () => {
+    const saved = clearedDraft;
+    forgetClearedDraft();
+    const input = $('piInput');
+    if (!saved || input.value || state.sending || state.voiceRecording) return;
+    input.value = saved.value;
+    setDraftExpanded(saved.expanded);
+    autoResizeChatInput();
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(saved.start, saved.end);
+    input.scrollTop = saved.scroll;
+  });
   $('generateReport').addEventListener('click', generateTodayReport);
   if (window.PointerEvent) {
     $('voiceButton').addEventListener('pointerdown', beginVoicePointer);
@@ -137,6 +252,10 @@
     $('voiceButton').addEventListener('pointerup', endVoicePointer);
     $('voiceButton').addEventListener('pointercancel', cancelVoicePointer);
     $('voiceButton').addEventListener('contextmenu', (event) => event.preventDefault());
+    // Keyboard and assistive-tech activation need no pointer gesture.
+    $('voiceButton').addEventListener('click', event => {
+      if (event.detail === 0) toggleVoiceInput();
+    });
   } else {
     $('voiceButton').addEventListener('click', toggleVoiceInput);
   }
@@ -186,12 +305,16 @@
     $('startCall').focus({ preventScroll: true });
     startCallMode();
   });
+  document.addEventListener('pointerdown', event => {
+    if ($('butlerActions').open && !event.target.closest('#butlerActions, .sheetBackdrop, dialog')) $('butlerActions').open = false;
+  }, { passive: true });
   $('butlerActions').addEventListener('toggle', () => {
     if ($('butlerActions').open) setDesktopCallChoice(false);
     else $('butlerComposerOptions').open = false;
   });
   document.querySelector('.butlerToolbar').addEventListener('click', event => {
     if (!event.target.closest('button')) return;
+    if (event.target.closest('#openAppearanceFromButler')) return;
     document.querySelector('#butlerActions > summary').focus({ preventScroll: true });
     $('butlerActions').open = false;
   }, true);
@@ -203,18 +326,21 @@
   $('callSpeaker').addEventListener('click', toggleCallSpeaker);
   $('callEnd').addEventListener('click', endCallMode);
   $('callRetry').addEventListener('click', retryCallListening);
-  document.querySelectorAll('[data-quick-prompt]').forEach((button) => {
-    button.addEventListener('click', () => {
-      $('piInput').value = button.dataset.quickPrompt;
-      autoResizeChatInput();
-      void sendPiMessage();
-    });
+  $('callQuickAction')?.addEventListener('click', () => {
+    if (state.callStatus === 'listening') finishCallListening();
+    else if (state.callStatus === 'speaking') interruptCallSpeaking();
+  });
+  $('callAvatar')?.addEventListener('click', () => {
+    if (state.callStatus === 'speaking') interruptCallSpeaking();
+  });
+  document.querySelector('.callWave')?.addEventListener('click', () => {
+    if (state.callStatus === 'speaking') interruptCallSpeaking();
   });
   ButlerLayout.mount();
-  ButlerWorkspace.mount();
+  ButlerWorkspace.mount(toast, gameSprite);
   ModelLibrary.mount({
     get: () => state.studio,
-    busy: () => state.sending || state.callMode || state.modelChecking || state.modelSaving || Boolean(state.failedChat?.operation),
+    busy: () => state.sending || state.callMode || state.modelChecking || state.modelFetching || state.modelSaving || Boolean(state.failedChat?.operation),
     change: async (action, id, showForm) => {
       const result = await call('studioModelProfileAction', t('保存模型配置…'), JSON.stringify({action,id}));
       if (!result.ok) throw new Error(result.error || t('操作失败'));
@@ -223,21 +349,26 @@
       ModelLibrary.render(); render();
     },
     create: () => {
-      if (state.sending || state.callMode || state.modelChecking || state.modelSaving || state.failedChat?.operation) return;
+      if (state.sending || state.callMode || state.modelChecking || state.modelFetching || state.modelSaving || state.failedChat?.operation) return;
       state.newModelProfile = true;
       $('modelProfileName').value = ''; $('modelBaseUrl').value = ''; $('modelId').value = '';
       $('modelApiKey').value = ''; $('modelApiKey').placeholder = t('粘贴服务商提供的 API Key');
+      $('modelReasoningEffort').value = 'auto';
       $('butlerRuntime').value = 'phone';
+      ModelProviders.clearDiscoveredModels(true);
       ModelProviders.sync({}, {}); $('modelCheckResult').textContent = t('新配置需要单独填写密钥。');
       $('modelEndpointDetails').open = true; $('modelProfileName').focus();
     }
   });
   $('piInput').addEventListener('input', autoResizeChatInput);
+  $('piMessages').addEventListener('scroll', handleChatScroll, { passive: true });
+  $('chatJumpLatest').addEventListener('click', () => scrollChatToLatest(true));
   $('piInput').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      void sendPiMessage();
-    }
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+    // The phone keyboard presents a return key. Keep it available for multiline drafts.
+    if (touchComposer.matches && !event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    if (!event.repeat && !$('sendPi').disabled) void sendPiMessage();
   });
   $('voiceAutoSend').classList.toggle('active', state.voiceAutoSend);
   $('voiceAutoSend').setAttribute('aria-pressed', String(state.voiceAutoSend));
@@ -264,8 +395,13 @@
 
   function selectView(view) {
     const enteringButler = view === 'butler' && state.view !== view;
+    if (enteringButler || (state.view === 'butler' && view !== 'butler')) {
+      window.AgentBridge?.setChatAppearance?.(enteringButler);
+    }
     state.view = view;
     if (view !== 'butler') {
+      forgetClearedDraft();
+      setDraftExpanded(false);
       $('butlerActions').open = false;
       setDesktopCallChoice(false);
     }
@@ -385,13 +521,22 @@
   }
 
   function closeTopSheet() {
+    if ($('chatPromptDialog').open) { $('chatPromptDialog').close(); return true; }
+    const picker = $('butlerAssistantDialog');
+    if (picker.open) { picker.close(); return true; }
     if (state.callMode) {
       endCallMode();
       return true;
     }
     if (state.sending || !$('busy').classList.contains('hidden')) return true;
     const sheet = document.querySelector('.sheetBackdrop:not(.hidden)');
-    return sheet ? closeSheet(sheet.id) : false;
+    if (sheet) return closeSheet(sheet.id);
+    if (state.view !== 'butler' || document.querySelector('dialog[open]')) return false;
+    if ($('butlerActions').open) $('butlerActions').open = false;
+    else if (!$('desktopCallChoice').hidden) setDesktopCallChoice(false);
+    else if (draftExpanded()) { setDraftExpanded(false); autoResizeChatInput(); }
+    else if (!ButlerWorkspace.closeBubble()) leaveChat();
+    return true;
   }
 
   window.phoneUI = {
@@ -1672,17 +1817,24 @@
     $('todo').classList.toggle('hidden', state.view !== 'todo');
     $('public').classList.toggle('hidden', state.view !== 'public');
     $('taskCount').textContent = `${state.tasks.length + desktopTown.count()}${t(" 位员工")}`;
-    $('summary').classList.toggle('emptyTown', !state.machines.length && !desktopTown.paired());
+    const hasOffice = state.machines.length > 0 || desktopTown.paired();
+    $('summary').classList.toggle('emptyTown', !hasOffice);
+    $('townEntries').classList.toggle('hasOffice', hasOffice);
     const attention = state.tasks.filter((task) => task.requiredInput).length;
     $('attentionCount').textContent = `${attention}${t(" 个待输入")}`;
     $('attentionCount').disabled = attention === 0;
     $('todoTabLabel').textContent = attention ? `${t("待输入 · ")}${attention}` : t("待输入");
-    $('networkLine').textContent = desktopTown.paired() ? t('已连接的电脑会话会自动显示为小镇员工。') : !state.machines.length ? t("扫码连接桌面客户端，无需填写 SSH。") : state.networkHint
-      ? `${state.machines.length}${t(" 间办公室 · 手动刷新检查状态")}`
-      : `${state.machines.length}${t(" 间办公室 · 未识别 Wi-Fi，可手动添加")}`;
-    renderOffices();
-    renderTodo();
-    renderPublic();
+    const rooms = state.machines.length + Number(desktopTown.paired());
+    $('networkLine').textContent = !rooms ? t("扫码连接桌面客户端，无需填写 SSH。")
+      : document.documentElement.lang.startsWith('en')
+        ? rooms + (rooms === 1 ? ' office' : ' offices') : rooms + ' 间办公室';
+    // Switching tabs calls render() again. Avoid rebuilding hidden employee
+    // sprites and task lists on every connector update while reading a chat.
+    if (state.view !== 'butler') {
+      renderOffices();
+      renderTodo();
+      renderPublic();
+    }
     renderCloudState();
     renderBackgroundState();
     if (state.view === 'butler') renderPiDetail();
@@ -1807,10 +1959,10 @@
   function gameSprite(agent, topDown = false) {
     const sprite = element('span', 'gameSprite');
     sprite.setAttribute('aria-hidden', 'true');
-    sprite.dataset.role = agent === 'claude-code' ? 'claude' : agent === 'pi' ? 'butler' : 'codex';
+    sprite.dataset.role = agent === 'claude-code' ? 'claude' : agent === 'pi' ? 'butler' : agent === 'codex' ? 'codex' : 'other';
     sprite.dataset.angle = topDown ? 'top' : 'front';
-    // Gemini keeps its existing distinct avatar rather than being mislabeled Codex.
-    if (!['codex', 'claude-code', 'pi'].includes(agent)) {
+    // Agents without a sprite on the sheet use their original pixel character.
+    if (sprite.dataset.role === 'other') {
       sprite.classList.add('gameSpriteFallback');
       sprite.appendChild(employeeSprite(agent, 0, '', true));
     }
@@ -1976,25 +2128,74 @@
     const managed=state.managed || {}, jobs=Array.isArray(managed.jobs)?managed.jobs:[];
     $('managedStatus').textContent=t(managed.running?'手机管家正在运行':managed.enabled?'已开启，等待服务启动':'手机管家已暂停');
     $('toggleManaged').textContent=t(managed.enabled?'暂停跟进':'启动手机管家');
+    const banner=$('managedStatusBanner');
+    if(banner) {
+      banner.dataset.running=String(Boolean(managed.running));
+      banner.dataset.enabled=String(Boolean(managed.enabled));
+    }
+    const activeCount=jobs.filter(job => !['complete','cancelled','paused'].includes(job.state)).length;
+    const attentionCount=jobs.filter(job => ['needs_user','uncertain','review'].includes(job.state)).length;
+    const metaEl=$('managedSummaryMeta');
+    if(metaEl) {
+      metaEl.textContent=!jobs.length
+        ? t('暂无跟进任务')
+        : `${activeCount} ${t('个进行中')}${attentionCount ? ` · ${attentionCount} ${t('个待你处理')}` : ''}`;
+    }
     const labels={waiting:'等待检查',observing:'正在查看',dispatching:'正在发送',needs_user:'需要你处理',uncertain:'发送结果待核对',review:'等待验收',paused:'已暂停',complete:'已完成',cancelled:'已取消'};
+    const actionToasts={pause:'已暂停该跟进任务',resume:'已重新开始检查',accept:'已标记验收完成',cancel:'已取消跟进',remove:'已清理记录'};
     $('managedJobs').replaceChildren();
     if(!jobs.length) $('managedJobs').appendChild(element('p','formNote',t('还没有跟进任务。先添加任务，再启动手机管家。')));
     jobs.forEach(job => {
       const card=element('article','managedJob');
-      card.appendChild(element('strong','',job.goal));
-      card.appendChild(element('p','managedJobMeta',`${job.backend==='openhands'?'OpenHands':t('员工会话')} · ${t(labels[job.state] || job.state)} · ${job.replyCount}/${job.maxReplies}`));
-      card.appendChild(element('p','',job.message || ''));
-      if(job.draft && ['needs_user','uncertain'].includes(job.state)) card.appendChild(element('pre','managedDraft',job.draft));
+      card.dataset.state=job.state || 'waiting';
+      const header=element('div','managedJobHeader');
+      header.appendChild(element('strong','',job.goal));
+      const badge=element('span','managedStateBadge',t(labels[job.state] || job.state));
+      badge.dataset.state=job.state || 'waiting';
+      header.appendChild(badge);
+      card.appendChild(header);
+      const linkedTask=job.backend!=='openhands' && job.taskId
+        ? state.tasks.find(item => Number(item.id)===Number(job.taskId))
+        : null;
+      const sourceLabel=job.backend==='openhands' ? 'OpenHands' : (linkedTask ? `${t('员工会话')} · ${linkedTask.title}` : t('员工会话'));
+      card.appendChild(element('p','managedJobMeta',`${sourceLabel} · ${t(labels[job.state] || job.state)} · ${job.replyCount}/${job.maxReplies}`));
+      const maxReplies=Math.max(1, Number(job.maxReplies) || 1);
+      const replyCount=Math.max(0, Number(job.replyCount) || 0);
+      const quotaPct=Math.min(100, Math.round((replyCount / maxReplies) * 100));
+      const quotaRow=element('div','managedQuotaRow');
+      const quotaBar=element('div','managedQuotaBar');
+      const quotaFill=element('span','managedQuotaFill');
+      quotaFill.style.width=`${quotaPct}%`;
+      quotaBar.appendChild(quotaFill);
+      quotaRow.append(quotaBar, element('span','managedQuotaText',`${t('自动回复')} ${replyCount}/${maxReplies}`));
+      card.appendChild(quotaRow);
+      if(job.message) card.appendChild(element('p','',job.message));
+      if(job.draft && ['needs_user','uncertain','review'].includes(job.state)) {
+        const attentionBox=element('div','managedAttentionBox');
+        attentionBox.dataset.state=job.state;
+        attentionBox.appendChild(element('span','managedAttentionLabel',t(job.state==='review'?'待验收说明':'需要你确认的草稿')));
+        attentionBox.appendChild(element('pre','managedDraft',job.draft));
+        card.appendChild(attentionBox);
+      }
       const details=element('details','managedEvents'); details.appendChild(element('summary','',t('查看跟进记录')));
       (job.events || []).forEach(item => details.appendChild(element('p','',`${new Date(item.at).toLocaleTimeString()} ${item.text}`)));
       if(job.lastObservation) details.appendChild(element('pre','managedDraft',JSON.stringify(job.lastObservation,null,2)));
       card.appendChild(details);
       const controls=element('div','managedControls');
+      if(linkedTask) {
+        const viewButton=element('button','smallAction dark',t('查看员工'));
+        viewButton.type='button';
+        viewButton.addEventListener('click',() => { if(closeSheet('managedBackdrop')) void openTask(linkedTask.id); });
+        controls.appendChild(viewButton);
+      }
       const actions=['complete','cancelled'].includes(job.state)?[['remove','清理记录']]:
         [...(['waiting','observing','dispatching'].includes(job.state)?[['pause','暂停']]:[['resume','重新检查']]),
          ...(job.state==='review'?[['accept','验收完成']]:[]),['cancel','取消跟进']];
       actions.forEach(([action,label]) => { const button=element('button','smallAction',t(label)); button.type='button';
-        button.addEventListener('click',()=>void managedRequest('managedControl',job.id,action)); controls.appendChild(button); });
+        button.addEventListener('click', async () => {
+          const ok=await managedRequest('managedControl',job.id,action);
+          if(ok && actionToasts[action]) toast(t(actionToasts[action]));
+        }); controls.appendChild(button); });
       card.appendChild(controls); $('managedJobs').appendChild(card);
     });
   }
@@ -2006,9 +2207,22 @@
   },5000);
 
   function renderPiDetail() {
+    const version = ++chatRenderVersion;
     if (!desktopTown.active()) setDesktopCallChoice(false);
     $('desktopCallContinue').textContent = t(state.studio?.model?.ready ? "切换并通话" : "配置手机模型");
-    if (desktopTown.butler()) return;
+    if (desktopTown.butler()) {
+      $('butlerThinkingRow')?.classList.add('hidden');
+      autoResizeChatInput();
+      updateChatLayout();
+      return;
+    }
+    const showThinking = Boolean(state.studio?.model?.ready) && state.studio?.modelSettings?.runtime !== 'pi';
+    $('butlerThinkingRow')?.classList.toggle('hidden', !showThinking);
+    const currentEffort = state.studio?.modelSettings?.reasoningEffort || 'auto';
+    document.querySelectorAll('#butlerThinkingChoices [data-thinking-level]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.thinkingLevel === currentEffort));
+      button.disabled = state.sending || state.callMode || state.modelSaving || state.modelChecking;
+    });
     $('piMemoryScopeRow').classList.toggle('hidden', !state.studio?.model?.ready);
     const scopeSelect = $('piMemoryScope');
     const previousScope = scopeSelect.value || '0';
@@ -2026,7 +2240,7 @@
     ButlerLayout.scope(scopeSelect);
     const chat = $('piMessages');
     const scrollPosition = chat.scrollTop;
-    const followLatest = state.followChat || !chat.children.length || chat.scrollHeight - chat.clientHeight - chat.scrollTop < 32;
+    const followLatest = state.followChat || (!state.chatUserAway && (!chat.children.length || chat.scrollHeight - chat.clientHeight - chat.scrollTop < 32));
     const studio = state.studio || {};
     const model = studio.model || { ready: false, label: '' };
     const report = studio.report || {};
@@ -2110,9 +2324,9 @@
       : (tomorrowItems[0] ? `${t("明天可以先做：")}${tomorrowItems[0].title}` : t("问我任务进展，或一起排个先后。"));
 
     const modelText = model.label ? model.label.replace(/^Pi\s*[·:-]?\s*/u, '').trim() : '';
-    $('piAvatar').replaceChildren(gameSprite('pi'));
-    $('piAvatar').appendChild(element('span', 'employeeBubble', attention.length ? `${attention.length}${t(" 个待输入")}` : t("管家待命")));
+    ButlerWorkspace.setPortrait('pi', gameSprite);
     $('butler').dataset.modelReady = String(Boolean(model.ready));
+    $('butler').dataset.modelVerified = String(Boolean(model.verifiedAt));
     $('openCloudFromButler').querySelector('.actionLabel').textContent = model.ready ? t("模型设置") : t("配置模型");
     $('piMeta').textContent = model.ready && modelText ? modelText : t("模型未连接");
     $('piSheetTitle').textContent = t("小镇管家");
@@ -2153,14 +2367,21 @@
       title: task.title, label: task.requiredInput
     })), 'attention', t("暂时没有任务等你回复。"));
 
-    $('piMessages').replaceChildren();
+    const reasoningOpen = chat.querySelector('#chatTyping .messageReasoning')?.open;
     const selectedScope = Number($('piMemoryScope').value);
-    const messages = Array.isArray(studio.messages)
-      ? studio.messages.filter(message => Number(message.memoryTaskId || 0) === selectedScope).slice(-20) : [];
+    const history = Array.isArray(studio.messages)
+      ? studio.messages.filter(message => Number(message.memoryTaskId || 0) === selectedScope) : [];
+    if (historyScope !== selectedScope || !history.length) visibleHistory = phonePageSize;
+    historyScope = selectedScope;
+    const messages = history.slice(-visibleHistory);
+    chat.querySelector('.earlierMessages')?.remove();
     const hasConversation = Boolean(messages.length || state.pendingChat || state.failedChat);
     $('butler').classList.toggle('hasConversation', hasConversation);
+    $('butler').dataset.emptyChat = String(!hasConversation);
     if (!hasConversation) {
+      chat.replaceChildren();
       const welcome = element('div', 'chatWelcome');
+      welcome.appendChild(ButlerWorkspace.welcomeScene(gameSprite('pi')));
       welcome.appendChild(element('h4', '', model.ready ? t("想问哪件事？") : t("连接电脑，直接和助手聊聊")));
       welcome.appendChild(element('p', '', model.ready
         ? t("可以问问任务做到哪了。")
@@ -2171,13 +2392,33 @@
         welcome.appendChild(actionButton(t('扫码连接电脑'), () => $('openConnector').click(), 'chatSetupAction'));
         const setup = actionButton(t('手机独立模型（可选）'), () => $('openCloudFromButler').click(), 'chatSetupAction');
         welcome.appendChild(setup);
+      } else {
+        ButlerWorkspace.welcomeActions(welcome, false);
       }
       $('piMessages').appendChild(welcome);
     } else {
+      function rowKey(message, revision = '') {
+        const tasks = /S-\d+/.test(message.content) ? JSON.stringify(state.tasks.map(task =>
+          [task.id, task.title, task.agentType, taskStatusText(task)])) : '';
+        return [selectedScope, message.id, message.role, message.content, revision, tasks];
+      }
       messages.forEach((message, index) => {
+        const canRevise = index === messages.length - 1 && !message.phoneAction && !messages[index-1]?.phoneAction && message.role === 'assistant' && message.id && messages[index-1]?.role === 'user'
+            && !state.sending && !state.failedChat?.operation && !state.callMode && state.studio?.modelSettings?.runtime !== 'pi';
+        // Keep the actual nodes on refresh. Task shortcuts and revision actions
+        // depend on more than the message text and must stay current.
+        const revision = canRevise ? JSON.stringify([messages[index-1].content, message.revisions]) : '';
+        const key = rowKey(message, revision);
+        const previous = chat.children[index];
+        const cached = phoneRows.get(previous);
+        if (cached && cached.every((part, i) => part === key[i])) return;
         const row = createChatMessage(message.role, message.content);
-        if (index === messages.length - 1 && !message.phoneAction && !messages[index-1]?.phoneAction && message.role === 'assistant' && message.id && messages[index-1]?.role === 'user'
-            && !state.sending && !state.failedChat?.operation && !state.callMode && state.studio?.modelSettings?.runtime !== 'pi') {
+        phoneRows.set(row, key);
+        if (reasoningOpen && !state.pendingChat && index === messages.length - 1 && message.role === 'assistant') {
+          const details = row.querySelector('.messageReasoning');
+          if (details) details.open = true;
+        }
+        if (canRevise) {
           ButlerWorkspace.revision(row, messages[index-1], message, async content => {
             if (state.sending || state.failedChat?.operation || desktopTown.active()) return;
             state.chatRevisionId = message.id;
@@ -2190,8 +2431,33 @@
             }
           });
         }
-        $('piMessages').appendChild(row);
+        if (previous) previous.replaceWith(row);
+        else chat.appendChild(row);
       });
+      while (chat.childElementCount > messages.length) chat.lastElementChild.remove();
+
+      let remaining = history.length - messages.length;
+      if (remaining > 0) {
+        const earlier = actionButton(t('查看更早消息'), () => {
+          const anchor = earlier.nextElementSibling;
+          const top = anchor.getBoundingClientRect().top;
+          const start = Math.max(0, remaining - phonePageSize);
+          const fragment = document.createDocumentFragment();
+          for (const message of history.slice(start, remaining)) {
+            const row = createChatMessage(message.role, message.content);
+            phoneRows.set(row, rowKey(message));
+            fragment.appendChild(row);
+          }
+          visibleHistory += remaining - start;
+          remaining = start;
+          earlier.after(fragment);
+          if (!remaining) earlier.remove();
+          // Preserve the reading position even when WebView anchors scrolling itself.
+          chat.scrollTop += anchor.getBoundingClientRect().top - top;
+          renderChatScrollButton();
+        }, 'earlierMessages');
+        chat.prepend(earlier);
+      }
     }
     if (state.pendingChat) {
       appendChatMessage('user', state.pendingChat);
@@ -2202,20 +2468,36 @@
       appendChatNotice(state.failedChat.error, true);
     }
     state.chatNotices.forEach(notice => appendChatNotice(notice));
-    $('sendPi').disabled = state.sending || Boolean(state.failedChat?.operation) || !$('piInput').value.trim();
+    autoResizeChatInput();
+    const composerStatus = state.sending
+      ? (state.chatProgress?.text || t('正在回复…'))
+      : state.failedChat
+      ? state.failedChat.operation ? t('上一条消息已提交，请先继续查看回复') : t('发送失败，可在消息下方重试。')
+      : model.ready
+      ? t(touchComposer.matches ? '回车换行，点发送按钮发送' : '按 Enter 发送 · Shift+Enter 换行')
+      : t('先配置模型，或连接电脑助手');
+    $('chatComposerStatus').textContent = composerStatus;
+    $('piInput').placeholder = t('给管家发消息…');
     const reportRunning = state.backgroundReports.size > 0;
     $('generateReport').disabled = !model.ready || reportRunning;
     $('generateReport').textContent = reportRunning ? t("规划生成中…") : t("整理任务");
+    // Set the first usable chat height before the next animation frame so the
+    // conversation never flashes at the legacy fixed fallback height.
+    updateChatLayout();
     requestAnimationFrame(() => {
+      if (version !== chatRenderVersion || state.view !== 'butler') return;
       const messages = $('piMessages');
       updateChatLayout();
       if (messages) messages.scrollTop = !hasConversation ? 0 : followLatest ? messages.scrollHeight : scrollPosition;
       // The dock/hero ResizeObserver can resize the chat once more after this
       // frame. Preserve the reader's pre-render intent through that layout.
       requestAnimationFrame(() => {
-        if (messages && followLatest && hasConversation) messages.scrollTop = messages.scrollHeight;
+        if (version === chatRenderVersion && state.view === 'butler' && !state.chatUserAway && followLatest && hasConversation) {
+          messages.scrollTop = messages.scrollHeight;
+        }
       });
       state.followChat = false;
+      renderChatScrollButton();
     });
   }
 
@@ -2260,7 +2542,9 @@
     $('modelId').value = modelSettings.modelId || '';
     $('modelApiKey').value = '';
     $('modelApiKey').placeholder = modelSettings.hasApiKey ? t('已保存，留空则不修改') : t('粘贴服务商提供的 API Key');
+    $('modelReasoningEffort').value = modelSettings.reasoningEffort || 'auto';
     $('modelProvider').value = Object.keys(ModelProviders.presets).find(key => ModelProviders.presets[key].baseUrl === modelSettings.baseUrl) || 'custom';
+    ModelProviders.clearDiscoveredModels(true);
     $('modelImportText').value = '';
     $('modelImport').open = false;
     $('modelImportResult').textContent = t('只填入表单，确认后再保存和连接。');
@@ -2278,7 +2562,7 @@
     $('piWorkerPath').value = modelSettings.piWorkerPath || '';
     ModelProviders.sync(modelSettings, state.studio?.model || {});
     updateModelNetworkHint();
-    setModelFormBusy(state.modelChecking || state.modelSaving);
+    setModelFormBusy(state.modelChecking || state.modelFetching || state.modelSaving);
     openSheet('cloudBackdrop');
   }
 
@@ -2319,7 +2603,7 @@
 
   async function saveCloudConnection(event, verify = true) {
     event.preventDefault();
-    if (state.modelChecking || state.modelSaving || state.sending) return;
+    if (state.modelChecking || state.modelFetching || state.modelSaving || state.sending) return;
     if (!$('modelBaseUrl').validity.valid) $('modelEndpointDetails').open = true;
     if (!$('cloudForm').reportValidity()) return;
     const baseUrl = $('modelBaseUrl').value.trim();
@@ -2335,12 +2619,16 @@
       $('modelApiKey').focus();
       return;
     }
+    const profileName = $('modelProfileName').value.trim()
+      || ModelProviders.defaultProfileName($('modelProvider').value, baseUrl, modelId)
+      || modelId;
+    const reasoningEffort = $('modelReasoningEffort').value || 'auto';
     state.modelSaving = true;
     setModelFormBusy(true);
     let saved = false;
     try {
       const modelResult = await call('saveStudioModel', t('保存 OpenAI 格式模型…'), JSON.stringify({
-        baseUrl, modelId, apiKey, name: $('modelProfileName').value.trim() || modelId, newProfile: Boolean(state.newModelProfile), runtime: $('butlerRuntime').value,
+        baseUrl, modelId, apiKey, name: profileName, reasoningEffort, newProfile: Boolean(state.newModelProfile), runtime: $('butlerRuntime').value,
         piMachineId: Number($('piMachineId').value), piWorkerPath: $('piWorkerPath').value.trim()
       }));
       if (!modelResult.ok) {
@@ -2356,6 +2644,7 @@
       state.chatNotices = [];
       $('modelApiKey').value = '';
       $('modelApiKey').placeholder = t('已保存，留空则不修改');
+      $('modelProfileName').value = state.studio?.modelSettings?.name || profileName;
       ModelProviders.sync(state.studio.modelSettings, state.studio.model);
       $('modelCheckResult').textContent = t('配置已保存，尚未验证连接。');
       $('modelCheckResult').classList.remove('error');
@@ -2367,6 +2656,104 @@
     }
     if (saved && verify) await checkModelConnection();
     else if (saved) toast(t('配置已保存，请验证连接'));
+  }
+
+  function openProviderPage(billing) {
+    const providerKey = $('modelProvider').value;
+    if (!providerKey || providerKey === 'custom' || providerKey !== ModelProviders.detect($('modelBaseUrl').value)) return;
+    try {
+      const result = JSON.parse(billing ? AgentBridge.openModelBillingPage(providerKey)
+        : AgentBridge.openModelKeyPage(providerKey));
+      if (!result.ok) throw Error();
+    } catch (error) {
+      toast(t('无法打开系统浏览器'));
+    }
+  }
+
+  async function fetchStudioModels() {
+    if (state.modelChecking || state.modelFetching || state.modelSaving || state.sending) return;
+    const baseUrl = $('modelBaseUrl').value.trim();
+    const apiKey = $('modelApiKey').value.trim();
+    const statusNode = $('modelFetchStatus');
+    if (!baseUrl) {
+      $('modelEndpointDetails').open = true;
+      statusNode.textContent = t('请先填写服务地址（Base URL）');
+      statusNode.classList.add('error');
+      $('modelBaseUrl').focus();
+      return;
+    }
+    const savedSettings = state.newModelProfile ? {} : state.studio?.modelSettings || {};
+    const canReuseSavedKey = Boolean(savedSettings.hasApiKey)
+      && ModelProviders.normalize(savedSettings.baseUrl) === ModelProviders.normalize(baseUrl);
+    if (!apiKey && !canReuseSavedKey) {
+      statusNode.textContent = t('请先填写所选服务的 API Key');
+      statusNode.classList.add('error');
+      $('modelApiKey').focus();
+      return;
+    }
+    if (typeof AgentBridge.beginFetchStudioModels !== 'function') {
+      statusNode.textContent = t('当前版本暂不支持自动拉取模型列表');
+      statusNode.classList.add('error');
+      return;
+    }
+    state.modelFetching = true;
+    setModelFormBusy(true);
+    $('fetchStudioModels').textContent = t('获取中…');
+    statusNode.textContent = t('正在获取可用模型…');
+    statusNode.classList.remove('error');
+    let operation;
+    try {
+      const started = JSON.parse(AgentBridge.beginFetchStudioModels(JSON.stringify({
+        baseUrl, apiKey, newProfile: Boolean(state.newModelProfile)
+      })));
+      if (!started.ok) throw new Error(started.error || t('操作失败'));
+      operation = started.data.operation;
+      const startedAt = Date.now();
+      while (operation.state === 'running' || !operation.state) {
+        if (Date.now() - startedAt > 30000) throw new Error(t('验证超时，请检查手机网络和模型地址后重试'));
+        await sleep(250);
+        const current = JSON.parse(AgentBridge.operationState(operation.id));
+        if (!current.ok) throw new Error(current.error || t('无法读取验证结果'));
+        operation = current.data.operation;
+      }
+      if (operation.state !== 'succeeded') throw new Error(operation.message || t('连接失败'));
+      const models = Array.isArray(operation.models) ? operation.models : [];
+      ModelProviders.setDiscoveredModels(operation.baseUrl || baseUrl, models);
+      if (!$('modelId').value.trim() && models.length) $('modelId').value = models[0];
+      statusNode.textContent = window.OfficeI18n.language === 'en'
+        ? `Key verified (0 tokens); ${models.length} models available`
+        : `密钥有效（不消耗 Token），已获取 ${models.length} 个模型`;
+      statusNode.classList.remove('error');
+    } catch (error) {
+      ModelProviders.clearDiscoveredModels(false);
+      statusNode.textContent = error.message || t('连接失败');
+      statusNode.classList.add('error');
+    } finally {
+      if (operation) try { AgentBridge.clearOperation(operation.id); } catch (_) { }
+      state.modelFetching = false;
+      $('fetchStudioModels').textContent = t('获取可用模型');
+      setModelFormBusy(false);
+    }
+  }
+
+  async function setButlerThinkingLevel(level) {
+    if (state.sending || state.callMode || state.modelSaving || state.modelChecking || desktopTown.active()) return;
+    if (!state.studio?.model?.ready || state.studio?.modelSettings?.runtime === 'pi') return;
+    const current = state.studio?.modelSettings?.reasoningEffort || 'auto';
+    if (level === current) return;
+    const result = await call('studioModelProfileAction', t('保存模型配置…'), JSON.stringify({
+      action: 'reasoning',
+      id: state.studio?.modelSettings?.profileId || '',
+      value: level
+    }));
+    if (!result.ok) {
+      toast(result.error || t('操作失败'));
+      return;
+    }
+    state.studio = result.data;
+    ModelLibrary.render();
+    render();
+    toast(t('已切换思考强度'));
   }
 
   async function checkModelConnection() {
@@ -2394,6 +2781,7 @@
       if (operation.state !== 'succeeded') throw new Error(operation.message || t("验证失败"));
       state.studio = operation.studio || state.studio;
       state.chatRevisionId = null;
+      state.chatNotices = state.chatNotices.filter(notice => !String(notice).startsWith(t('模型验证失败')));
       if (state.studio.memoryWarning) state.chatNotices.push(state.studio.memoryWarning);
       ModelProviders.sync(state.studio.modelSettings, state.studio.model);
       $('modelCheckResult').textContent = t("连接正常，可以发消息了。");
@@ -2401,9 +2789,15 @@
       toast(t("连接正常，可以聊天了"));
     } catch (error) {
       state.modelCheckError = error.message || t("验证失败，请检查配置");
+      const failure = ButlerLayout.failure(state.modelCheckError);
+      const readableError = `${failure.title} ${failure.text}`;
+      state.chatNotices = [
+        ...state.chatNotices.filter(notice => !String(notice).startsWith(t('模型验证失败'))),
+        `${t('模型验证失败')}：${readableError}`
+      ];
       $('modelConnectionBadge').textContent = t('连接失败');
       $('modelConnectionBadge').dataset.state = 'error';
-      $('modelCheckResult').textContent = state.modelCheckError;
+      $('modelCheckResult').textContent = readableError;
       $('modelCheckResult').classList.add('error');
       $('modelCheckResult').scrollIntoView({ block: 'nearest' });
       toast(ButlerLayout.feedback(state.modelCheckError));
@@ -2551,6 +2945,25 @@
     renderCallMode();
   }
 
+  function finishCallListening() {
+    if (!state.callMode || state.callStatus !== 'listening') return;
+    try { navigator.vibrate?.(25); } catch (error) { /* optional */ }
+    state.voiceRecording = false;
+    setCallStatus('thinking');
+    try { AgentBridge.stopVoiceInput(); } catch (error) { /* Native state callback handles errors. */ }
+  }
+
+  function interruptCallSpeaking() {
+    if (!state.callMode || state.callStatus !== 'speaking') return;
+    try { navigator.vibrate?.(25); } catch (error) { /* optional */ }
+    try { AgentBridge.stopSpeaking(); } catch (error) { /* Best effort. */ }
+    callListenToken += 1;
+    state.voiceRecording = false;
+    state.callTranscript = t("已打断播报，请继续说话。");
+    setCallStatus('connecting');
+    scheduleCallListening(80);
+  }
+
   function setCallStatus(status) {
     state.callStatus = status;
     renderCallMode();
@@ -2573,9 +2986,24 @@
     document.querySelector('.callStage').dataset.status = state.callStatus;
     $('callTimer').textContent = `${minutes}:${seconds}`;
     $('callStatus').textContent = statuses[state.callStatus] || statuses.connecting;
-    $('callTranscript').textContent = state.callTranscript || t("说话后会自动发给管家。");
+    const transcriptEl = $('callTranscript');
+    transcriptEl.textContent = state.callTranscript || t("说话后会自动发给管家。");
+    transcriptEl.scrollTop = transcriptEl.scrollHeight;
     $('callRetry').classList.toggle('hidden', state.callStatus !== 'error');
     $('callRetry').disabled = state.sending;
+    const quickAction = $('callQuickAction');
+    if (quickAction) {
+      const showFinish = state.callStatus === 'listening';
+      const showInterrupt = state.callStatus === 'speaking';
+      quickAction.classList.toggle('hidden', !showFinish && !showInterrupt);
+      if (showFinish) {
+        quickAction.textContent = t("说完，立即发送");
+        quickAction.disabled = state.sending;
+      } else if (showInterrupt) {
+        quickAction.textContent = t("打断并说话");
+        quickAction.disabled = false;
+      }
+    }
     document.querySelectorAll('.callWave span').forEach((bar, index) => {
       const active = state.callStatus === 'listening'
         ? 30 + state.voiceLevel * 0.7
@@ -2606,7 +3034,7 @@
     }, delay);
   }
 
-  async function sendPiMessage(resume = false) {
+  async function sendPiMessage(resume = false, spoken = '') {
     if (!state.callMode && desktopTown.active()) { await desktopTown.send(); return; }
     if (state.sending) return;
     if (resume === true && state.failedChat?.revisionId) state.chatRevisionId = state.failedChat.revisionId;
@@ -2615,7 +3043,7 @@
       toast(t("上一条消息已提交，请先继续查看回复"));
       return;
     }
-    const value = recovery ? state.failedChat.value : $('piInput').value.trim();
+    const value = recovery ? state.failedChat.value : spoken || $('piInput').value.trim();
     if (!value) {
       toast(t("先输入要问管家的内容"));
       return;
@@ -2647,10 +3075,12 @@
     state.pendingChat = value;
     state.chatProgress = null;
     state.followChat = true;
+    state.chatUserAway = false;
+    state.chatHasNewContent = false;
     state.failedChat = null;
     state.chatNotices = [];
     $('sendPi').disabled = true;
-    if (!recovery || $('piInput').value.trim() === value) $('piInput').value = '';
+    if (!spoken && (!recovery || $('piInput').value.trim() === value)) $('piInput').value = '';
     autoResizeChatInput();
     renderPiDetail();
     if (state.callMode) {
@@ -2701,7 +3131,7 @@
         }
         pollingFailures = 0;
         const current = currentResult.data.operation;
-        setChatTyping(true, current.partialReply || current.message, Boolean(current.partialReply));
+        if (current.state === 'running') setChatTyping(true, current.partialReply || current.message, Boolean(current.partialReply));
         if (stillInCall() && current.partialReply) {
           state.callTranscript = `${t("我：")}${value}${t("\n管家：")}${current.partialReply}`;
           setCallStatus('replying');
@@ -2716,9 +3146,9 @@
       }
       state.studio = operation.studio || state.studio;
       state.pendingChat = null;
-      setChatTyping(false);
-      renderPiDetail();
-      render();
+      // Keep the live row until the final render can read the scroll offset.
+      // Removing it here would collapse the scroll range to the last question.
+      state.chatProgress = null;
       const messages = Array.isArray(state.studio.messages) ? state.studio.messages : [];
       const reply = operation.studio?.reply || messages[messages.length - 1];
       if (stillInCall()) {
@@ -2767,7 +3197,7 @@
       if (operation && terminal) {
         try { AgentBridge.clearOperation(operation.id); } catch (error) { /* Already cleared. */ }
       }
-      renderPiDetail();
+      render();
       // A new call may have started while the previous call's model request
       // was still pending. Its initial listen attempt was held by sending.
       if (state.callMode && callSession !== callSessionToken
@@ -2778,25 +3208,34 @@
   }
 
   function appendChatMessage(role, content) {
+    const followLatest = !state.chatUserAway && (state.followChat || !$('piMessages').children.length
+      || $('piMessages').scrollHeight - $('piMessages').clientHeight - $('piMessages').scrollTop < 32);
     $('piMessages').appendChild(createChatMessage(role, content));
-    $('piMessages').scrollTop = $('piMessages').scrollHeight;
+    if (followLatest) $('piMessages').scrollTop = $('piMessages').scrollHeight;
+    else {
+      state.chatHasNewContent = true;
+      renderChatScrollButton();
+    }
   }
 
-  function createChatMessage(role, content) {
+  function createChatMessage(role, content, assistant = 'pi') {
     const user = role === 'user';
     const row = element('article', `piMessage ${user ? 'user' : 'assistant'}`);
     const meta = element('div', 'messageMeta');
-    if (!user) {
-      const avatar = element('span', 'messageAvatar');
-      avatar.setAttribute('aria-hidden', 'true');
-      avatar.appendChild(gameSprite('pi'));
-      meta.appendChild(avatar);
-    }
-    meta.appendChild(element('strong', 'piMessageAuthor', user ? t("我") : t("管家")));
+    const author = assistant === 'pi' ? t("管家") : ButlerWorkspace.agentLabel(assistant);
+    meta.appendChild(element('strong', 'piMessageAuthor', user ? t("我") : author));
     row.appendChild(meta);
-    row.appendChild(user ? element('div', 'messageUserText', content) : ButlerWorkspace.reasoning(content, renderButlerText));
-    if (!user) appendChatTaskLinks(row, content);
-    ButlerWorkspace.decorate(row, content);
+    if (user) {
+      const bubble = element('button', 'messageUserText', content);
+      bubble.type = 'button';
+      row.appendChild(bubble);
+      ButlerWorkspace.decorate(row, content);
+    } else {
+      const reply = ButlerWorkspace.splitReply(content);
+      row.appendChild(ButlerWorkspace.reasoning(reply, renderButlerText));
+      appendChatTaskLinks(row, reply.answer);
+      ButlerWorkspace.decorate(row, reply.answer);
+    }
     return row;
   }
 
@@ -2837,8 +3276,9 @@
     const tableRule = line => line && line.includes('|') && cells(line).every(cell => /^:?-{3,}:?$/.test(cell));
     const listMatch = line => /^\s*(?:([-*+•])\s+|(\d+)[.、)]\s+)(.+)$/.exec(line);
     const fenceMatch = line => /^\s*(`{3,}|~{3,})([^\s]*)\s*$/.exec(line);
+    const divider = line => /^ {0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line);
     const blockStart = index => !lines[index]?.trim() || fenceMatch(lines[index])
-      || /^#{1,6}\s+|^>\s?/u.test(lines[index]) || listMatch(lines[index])
+      || /^#{1,6}\s+|^>\s?/u.test(lines[index]) || listMatch(lines[index]) || divider(lines[index])
       || tableRule(lines[index + 1]);
     const inline = (node, value) => { node.appendChild(renderInlineMarkup(value)); return node; };
     for (let index = 0; index < lines.length;) {
@@ -2856,11 +3296,22 @@
         const block = element('div', 'messageCode');
         const codeHeader = element('div', 'messageCodeHeader');
         codeHeader.appendChild(element('span', 'messageCodeLanguage', fence[2] || 'text'));
-        codeHeader.appendChild(ButlerWorkspace.copyButton(code.join('\n')));
-        block.appendChild(codeHeader);
+        // A long line can hide indentation on a phone. Change presentation
+        // only, keeping the source and the clipboard value byte-for-byte alike.
+        if (code.some(line => line.length > 32)) {
+          const wrap = element('button', 'messageWrap', t('不换行'));
+          wrap.type = 'button';
+          wrap.addEventListener('click', () => {
+            const raw = block.classList.toggle('rawLines');
+            wrap.textContent = t(raw ? '自动换行' : '不换行');
+          });
+          codeHeader.appendChild(wrap);
+        }
+        const source = code.join('\n');
+        codeHeader.appendChild(ButlerWorkspace.copyButton(source));
         const pre = element('pre', 'conversationCode');
-        pre.appendChild(element('code', '', code.join('\n')));
-        block.appendChild(pre);
+        pre.appendChild(element('code', '', source));
+        block.append(codeHeader, pre);
         holder.appendChild(block);
         continue;
       }
@@ -2885,8 +3336,14 @@
         table.appendChild(body); wrap.appendChild(table); holder.appendChild(wrap);
         continue;
       }
-      const heading = /^#{1,6}\s+(.+)$/u.exec(line);
-      if (heading) { holder.appendChild(inline(element('h4', 'butlerHeading'), heading[1])); index += 1; continue; }
+      if (divider(line)) {
+        holder.appendChild(element('hr', 'messageRule')); index += 1; continue;
+      }
+      const heading = /^(#{1,6})\s+(.+)$/u.exec(line);
+      if (heading) {
+        holder.appendChild(inline(element('h' + heading[1].length, 'butlerHeading'), heading[2]));
+        index += 1; continue;
+      }
       const item = listMatch(line);
       if (item) {
         const ordered = Boolean(item[2]);
@@ -2913,12 +3370,14 @@
 
   function renderInlineMarkup(text) {
     const fragment = document.createDocumentFragment();
-    const parts = String(text).split(/(\[[^\]\n]+\]\([^\s)]+\)|\*\*[^*]+\*\*|`[^`]+`)/g);
+    const parts = String(text).split(/(\[[^\]\n]+\]\((?:[^()\s]+|\([^()\s]*\))*\)|\*\*[^*]+\*\*|`[^`]+`)/g);
     for (const part of parts) {
-      const file = /^\[([^\]\n]+)\]\(([^\s)]+)\)$/.exec(part);
+      const file = /^\[([^\]\n]+)\]\(([\s\S]*)\)$/.exec(part);
       if (file) {
-        const reference = element('span', 'fileReference', file[1]);
-        reference.title = file[2];
+        const target = file[2].trim();
+        const unsafe = /^(?:javascript|data|vbscript):/iu.test(target);
+        const reference = element('span', unsafe ? '' : 'fileReference', file[1]);
+        if (!unsafe) reference.title = target;
         fragment.appendChild(reference);
       } else if (/^\*\*[^*]+\*\*$/.test(part)) {
         fragment.appendChild(element('b', '', part.slice(2, -2)));
@@ -2945,6 +3404,7 @@
   }
 
   function appendChatNotice(content, retry = false) {
+    const followLatest = !state.chatUserAway && (state.followChat || $('piMessages').scrollHeight - $('piMessages').clientHeight - $('piMessages').scrollTop < 32);
     const row = element('div', 'chatNotice');
     if (retry) { row.classList.add('error'); row.setAttribute('role', 'alert'); }
     if (retry && ButlerLayout.feedback(content) !== content) {
@@ -2976,7 +3436,11 @@
       row.appendChild(button);
     }
     $('piMessages').appendChild(row);
-    $('piMessages').scrollTop = $('piMessages').scrollHeight;
+    if (followLatest) $('piMessages').scrollTop = $('piMessages').scrollHeight;
+    else {
+      state.chatHasNewContent = true;
+      renderChatScrollButton();
+    }
   }
 
   function setChatTyping(typing, message, streaming = false) {
@@ -2992,16 +3456,15 @@
     if (row?.dataset.replyText === text && row.classList.contains('streaming') === streaming) return;
     const chat = $('piMessages');
     const scrollPosition = chat.scrollTop;
-    const followLatest = state.followChat || chat.scrollHeight - chat.clientHeight - scrollPosition < 32;
+    const followLatest = state.followChat || (!state.chatUserAway && chat.scrollHeight - chat.clientHeight - scrollPosition < 32);
+    if (!followLatest) state.chatHasNewContent = true;
     if (!row) {
       row = createChatMessage('assistant', text);
       row.classList.add('typing');
       row.id = 'chatTyping';
       row.querySelector('.messageMeta').appendChild(element('span', 'replyProgress'));
       chat.appendChild(row);
-    } else {
-      row.querySelector('.butlerRich').replaceWith(renderButlerText(text));
-    }
+    } else ButlerWorkspace.updateStream(row, text, renderButlerText);
     row.dataset.replyText = text;
     row.classList.toggle('streaming', streaming);
     row.setAttribute('aria-busy', 'true');
@@ -3009,15 +3472,74 @@
     progress.setAttribute('role', 'status');
     progress.textContent = streaming ? t("正在回复…") : t("正在处理…");
     chat.scrollTop = followLatest ? chat.scrollHeight : scrollPosition;
+    renderChatScrollButton();
+    scheduleChatLayout();
+  }
+
+  function forgetClearedDraft() {
+    clearTimeout(undoDraftTimer);
+    clearedDraft = null;
+    $('undoChatDraft').hidden = true;
+  }
+
+  function draftExpanded() {
+    return $('butlerChatDock').classList.contains('draftExpanded');
+  }
+
+  // Keep one textarea so Android retains focus and the active IME connection.
+  function setDraftExpanded(expanded) {
+    if (expanded === draftExpanded()) return;
+    $('butlerChatDock').classList.toggle('draftExpanded', expanded);
+    $('expandChatDraft').setAttribute('aria-expanded', String(expanded));
+    $('expandChatDraft').setAttribute('aria-label', t(expanded ? '收起草稿' : '展开草稿'));
+    $('piInput').style.height = '';
+    measuredDraft = null;
+    scheduleChatLayout();
   }
 
   function autoResizeChatInput() {
     const input = $('piInput');
-    input.style.height = 'auto';
-    input.style.height = `${Math.min(112, input.scrollHeight)}px`;
-    $('sendPi').disabled = desktopTown.active()
-      ? !desktopTown.canSend() || !input.value.trim()
-      : state.sending || Boolean(state.failedChat?.operation) || !input.value.trim();
+    const empty = !input.value.trim();
+    const context = desktopTown.active() ? desktopTown.draftKey() : 'phone:' + $('piMemoryScope').value;
+    const reset = draftContext !== context || state.sending || state.voiceRecording;
+    if (clearedDraft && (reset || input.value)) forgetClearedDraft();
+    if (reset || empty) setDraftExpanded(false);
+    draftContext = context;
+    // Mic and send share one tap target. Keep it disabled during a send so a
+    // second tap can't start a recording when the previous draft clears.
+    const voice = state.voiceRecording || (empty && !state.sending);
+    $('voiceButton').hidden = !voice;
+    $('sendPi').hidden = voice;
+    $('sendPi').classList.toggle('isSending', state.sending);
+    $('sendPi').setAttribute('aria-label', state.sending ? t('正在发送') : t('发送'));
+    $('clearChatDraft').hidden = state.sending || empty || state.voiceRecording;
+    input.classList.toggle('wideDraft', $('clearChatDraft').hidden);
+    const width = input.offsetWidth;
+    const expanded = draftExpanded();
+    if (expanded) {
+      measuredWidth = width;
+      input.style.overflowY = 'auto';
+      $('chatDraftLength').textContent = input.value.length + ' / ' + input.maxLength;
+    } else if (width && (width !== measuredWidth || measuredDraft !== input.value)) {
+      measuredDraft = input.value;
+      measuredWidth = width;
+      const previousScroll = input.scrollTop;
+      // Fractional line heights in WebView can leave a full-height scrollbar
+      // on a two-line draft. Only scroll once the draft exceeds the cap.
+      input.style.overflowY = 'hidden';
+      input.style.height = 'auto';
+      const height = input.value ? input.scrollHeight : 48;
+      measuredHeight = Math.min(112, height);
+      input.style.height = measuredHeight + 'px';
+      if (height > 112) {
+        input.style.overflowY = 'auto';
+        input.scrollTop = input.selectionStart === input.value.length ? input.scrollHeight : previousScroll;
+      }
+    }
+    $('expandChatDraft').hidden = !expanded && (empty || state.sending || state.voiceRecording || measuredHeight < 96);
+    $('sendPi').disabled = voice || empty || (desktopTown.active()
+      ? !desktopTown.canSend()
+      : state.sending || Boolean(state.failedChat?.operation));
   }
 
   function toggleVoiceInput() {
@@ -3146,8 +3668,10 @@
       : voicePointer.cancelArmed
         ? t("这次录音不会发给管家")
         : state.voiceAutoSend ? t("松开后转文字并发送") : t("松开后放入输入框");
-    $('voiceButton').classList.toggle('recording', state.voiceRecording);
+    const recordingChanged = $('voiceButton').classList.contains('recording') !== listening;
+    $('voiceButton').classList.toggle('recording', listening);
     $('voiceButton').style.setProperty('--voice-level', `${Math.max(12, Math.min(100, state.voiceLevel))}%`);
+    if (recordingChanged || type === 'partial' || type === 'final') autoResizeChatInput();
     renderCallMode();
   }
 
@@ -3157,11 +3681,10 @@
       if (handleVoiceSettingsEvent(event)) return;
       const captureEvent = ['ready', 'recording', 'cloud-recording', 'partial', 'final',
         'processing', 'cloud-processing', 'level', 'error', 'permission-denied'].includes(event.type);
-      if (captureEvent && !state.acceptVoiceEvents && !state.callMode) return;
+      if (captureEvent && (!state.acceptVoiceEvents || (state.callMode && state.callMuted))) return;
       state.voiceLevel = event.type === 'level' ? Number(event.text) || 0 : state.voiceLevel;
-      if (event.type === 'partial' || event.type === 'final') {
+      if (!state.callMode && (event.type === 'partial' || event.type === 'final')) {
         $('piInput').value = event.text || '';
-        autoResizeChatInput();
       }
       if (state.callMode && event.type === 'partial' && event.text) {
         state.callTranscript = `${t("我：")}${event.text}`;
@@ -3181,6 +3704,11 @@
         toast(event.text || t("语音服务失败，请检查语音设置"));
       }
       if (state.callMode) {
+        // Native capture can start before the delayed listen callback runs.
+        // Once recognition takes over, that callback must not reopen the mic.
+        if (['ready', 'recording', 'cloud-recording', 'processing', 'cloud-processing', 'final'].includes(event.type)) {
+          callListenToken += 1;
+        }
         if (event.type === 'recording' || event.type === 'ready' || event.type === 'cloud-recording') {
           if (callErrorCount > 0 || state.callTranscript === t("正在准备麦克风和语音识别，准备好后再说话。")) {
             state.callTranscript = t("通话已接通。你说话，管家回复后会继续聆听。");
@@ -3230,10 +3758,11 @@
       }
       if (event.type === 'final' && event.autoSend && event.text?.trim()) {
         const callSession = state.callMode ? callSessionToken : null;
+        const listenToken = callListenToken;
         setTimeout(() => {
-          if (callSession !== null && (!state.callMode || callSession !== callSessionToken)) return;
+          if (callSession !== null && (!state.callMode || state.callMuted || callSession !== callSessionToken || listenToken !== callListenToken)) return;
           if (callSession === null && state.callMode) return;
-          void sendPiMessage();
+          void sendPiMessage(false, callSession === null ? '' : event.text.trim());
         }, 180);
       }
     }
@@ -3938,19 +4467,82 @@
   }
 
 
+  function chatDistanceFromLatest() {
+    const chat = $('piMessages');
+    return Math.max(0, chat.scrollHeight - chat.clientHeight - chat.scrollTop);
+  }
+
+  function renderChatScrollButton() {
+    const button = $('chatJumpLatest');
+    if (!button) return;
+    const visible = state.view === 'butler'
+      && (state.chatUserAway || (state.chatHasNewContent && chatDistanceFromLatest() > 48));
+    button.parentElement.classList.toggle('readingHistory', visible);
+    if (button.classList.contains('hidden') === !visible
+        && button.classList.contains('hasNewReply') === state.chatHasNewContent) return;
+    button.classList.toggle('hidden', !visible);
+    button.setAttribute('aria-hidden', String(!visible));
+    const label = state.chatHasNewContent ? t('有新回复') : t('回到最新');
+    if ($('chatJumpLatestLabel').textContent !== label) $('chatJumpLatestLabel').textContent = label;
+    button.classList.toggle('hasNewReply', state.chatHasNewContent);
+    button.setAttribute('aria-label', label);
+  }
+
+  function handleChatScroll() {
+    if (state.view !== 'butler' || Date.now() < state.chatScrollLockUntil) return;
+    // A narrower viewport can rewrap a long reply and fire scroll before resize.
+    // Keep the previous reading intent until updateChatLayout measures the new width.
+    if (chatLayoutWidth && $('piMessages').offsetWidth !== chatLayoutWidth) {
+      scheduleChatLayout();
+      return;
+    }
+    const distance = chatDistanceFromLatest();
+    state.chatUserAway = distance > 48;
+    if (!state.chatUserAway) state.chatHasNewContent = false;
+    state.followChat = !state.chatUserAway && distance < 32;
+    renderChatScrollButton();
+  }
+
+  function scrollChatToLatest(smooth = false) {
+    const chat = $('piMessages');
+    const animate = smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    state.chatUserAway = false;
+    state.chatHasNewContent = false;
+    state.followChat = true;
+    const lock = Date.now() + (animate ? 650 : 80);
+    state.chatScrollLockUntil = lock;
+    chat.scrollTo({ top: chat.scrollHeight, behavior: animate ? 'smooth' : 'auto' });
+    renderChatScrollButton();
+    window.setTimeout(() => {
+      if (state.chatScrollLockUntil !== lock) return;
+      state.chatScrollLockUntil = 0;
+      state.followChat = false;
+      // A gesture may have cancelled smooth scrolling before reaching the end.
+      handleChatScroll();
+    }, animate ? 700 : 100);
+  }
+
   function updateChatLayout() {
     chatLayoutFrame = null;
     if (state.view !== 'butler') return;
     const viewport = window.visualViewport;
     const keyboardOffset = viewport ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop) : 0;
     document.documentElement.style.setProperty('--keyboard-offset', `${keyboardOffset}px`);
-    const dock = $('butlerChatDock').getBoundingClientRect();
-    const messages = $('piMessages').getBoundingClientRect();
+    const chat = $('piMessages');
+    const dockElement = $('butlerChatDock');
+    const welcome = chat.querySelector('.chatWelcome');
+    const dock = dockElement.getBoundingClientRect();
+    const messages = chat.getBoundingClientRect();
     document.documentElement.style.setProperty('--dock-height', `${dock.height + keyboardOffset}px`);
-    const followLatest = $('piMessages').scrollHeight - $('piMessages').clientHeight - $('piMessages').scrollTop < 32;
-    document.documentElement.style.setProperty('--chat-height', `${Math.max(0, dock.top - messages.top - 8)}px`);
-    if ($('piMessages').querySelector('.chatWelcome')) $('piMessages').scrollTop = 0;
-    else if (followLatest) $('piMessages').scrollTop = $('piMessages').scrollHeight;
+    const width = chat.offsetWidth;
+    const reflow = chatLayoutWidth && width !== chatLayoutWidth;
+    chatLayoutWidth = width;
+    const followLatest = !state.chatUserAway && (reflow || chatDistanceFromLatest() < 32);
+    const availableHeight = Math.max(0, dock.top - messages.top - 7);
+    document.documentElement.style.setProperty('--chat-height', `${availableHeight}px`);
+    if (welcome) chat.scrollTop = 0;
+    else if (followLatest) chat.scrollTop = chat.scrollHeight;
+    renderChatScrollButton();
   }
 
   function scheduleChatLayout() {
@@ -3965,6 +4557,9 @@
     const observer = new ResizeObserver(scheduleChatLayout);
     ['butlerChatDock', 'connectionHint'].forEach(id => observer.observe($(id)));
     observer.observe(document.querySelector('.butlerHero'));
+    new ResizeObserver(() => {
+      if (state.view === 'butler' && $('piInput').offsetWidth !== measuredWidth) autoResizeChatInput();
+    }).observe($('piInput'));
   }
 
   let toastTimer = null;

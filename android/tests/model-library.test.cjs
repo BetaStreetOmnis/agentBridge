@@ -31,8 +31,17 @@ test('public model metadata never exposes profile credentials',t=>{
  const method=methods('PhoneController.java','  private JSONObject publicStudioModel(','  private String piButlerReply(');
  harness(t,'PublicProfileHarness',`${method}
  public static void main(String[] args)throws Exception {
-   PublicProfileHarness b=new PublicProfileHarness();JSONObject p=b.publicStudioModel(new JSONObject().put("apiKey","top-secret").put("favorite",true).put("profileId","p1").put("name","My model"));
-   check(!p.toString().contains("top-secret")&&!p.has("apiKey"));check(p.optBoolean("hasApiKey")&&p.optBoolean("favorite"));check(p.optString("profileId").equals("p1"));System.out.println("ok");
+   PublicProfileHarness b=new PublicProfileHarness();
+   JSONObject p=b.publicStudioModel(new JSONObject().put("apiKey","top-secret").put("favorite",true).put("profileId","p1").put("name","My model").put("reasoningEffort","high"));
+   check(!p.toString().contains("top-secret")&&!p.has("apiKey"));check(p.optBoolean("hasApiKey")&&p.optBoolean("favorite"));check(p.optString("profileId").equals("p1"));
+   check(p.optString("apiKeyPreview").equals("••••••••")&&p.optString("reasoningEffort").equals("high"));
+   JSONObject longKey=b.publicStudioModel(new JSONObject().put("apiKey","sk-1234567890abcdef123456"));
+   check(!longKey.toString().contains("sk-1234567890abcdef123456")&&longKey.optString("apiKeyPreview").equals("sk-12345••••3456"));
+   JSONObject noPrefix=b.publicStudioModel(new JSONObject().put("apiKey","1234567890abcdef1234"));
+   check(noPrefix.optString("apiKeyPreview").equals("12345••••1234"));
+   JSONObject empty=b.publicStudioModel(new JSONObject());
+   check(!empty.optBoolean("hasApiKey")&&empty.optString("apiKeyPreview").isEmpty());
+   System.out.println("ok");
  }`);
 });
 
@@ -74,6 +83,9 @@ test('profile actions enforce the turn lock, toggle favorite and reject deleting
   check(b.store.list.getJSONObject(1).optBoolean("favorite"));check(b.store.active.optString("profileId").equals("one"));
   check(!new JSONObject(b.studioModelProfileAction(new JSONObject().put("action","delete").put("id","one").toString())).optBoolean("ok"));
   b.studioModelProfileAction(new JSONObject().put("action","select").put("id","two").toString());check(b.store.active.optString("profileId").equals("two"));
+  check(new JSONObject(b.studioModelProfileAction(new JSONObject().put("action","reasoning").put("value","high").toString())).optBoolean("ok"));
+  check(b.store.active.optString("reasoningEffort").equals("high"));
+  check(!new JSONObject(b.studioModelProfileAction(new JSONObject().put("action","reasoning").put("value","bogus").toString())).optBoolean("ok"));
   b.store.busy=true;check(!new JSONObject(b.studioModelProfileAction(new JSONObject().put("action","select").put("id","one").toString())).optBoolean("ok"));check(b.store.busy);check(b.store.active.optString("profileId").equals("two"));b.store.busy=false;
   b.studioModelProfileAction(new JSONObject().put("action","delete").put("id","one").toString());check(b.store.list.length()==1);System.out.println("ok");
  }`);

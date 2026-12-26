@@ -3,15 +3,15 @@
   // Editable presets, not a claim that a particular account has model access.
   // See docs/model-providers.md for the official configuration references.
   const presets = {
-    'kimi-code': { brand: 'kimi', name: 'Kimi', variant: 'Kimi Code 会员', baseUrl: 'https://api.kimi.com/coding/v1', modelId: 'k3-256k', models: ['k3-256k', 'k3'], note: '使用 Kimi Code 会员密钥；与开放平台密钥不通用。' },
-    'kimi-open': { brand: 'kimi', name: 'Kimi', variant: '开放平台 API', baseUrl: 'https://api.moonshot.cn/v1', modelId: 'kimi-k3', models: ['kimi-k3', 'kimi-k2.6'], note: '使用 Moonshot 开放平台密钥，按 API 用量计费。' },
-    deepseek: { brand: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', modelId: 'deepseek-flash', models: ['deepseek-flash', 'deepseek-v4-pro'], note: '使用 DeepSeek 开放平台的 API Key。' },
-    bailian: { brand: 'bailian', name: '阿里云百炼', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', modelId: 'qwen-plus', models: ['qwen-plus', 'qwen-turbo', 'qwen-max'], note: '默认北京地域；其他地域可在连接设置中修改地址。' },
-    zhipu: { brand: 'zhipu', name: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', modelId: '', models: [], note: '填写智谱开放平台中已开通的模型 ID。' },
-    volcengine: { brand: 'volcengine', name: '火山方舟', variant: '开放平台 API', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', modelId: '', models: [], note: '填写控制台中的模型 ID 或 ep- 开头的接入点 ID。' },
-    'volcengine-plan': { brand: 'volcengine', name: '火山方舟', variant: 'Coding Plan', baseUrl: 'https://ark.cn-beijing.volces.com/api/coding/v3', modelId: '', models: [], note: '使用 Coding Plan 专属密钥；套餐限支持的编程工具，请先确认此 App 的调用权限。' },
-    openai: { brand: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-4.1-mini', models: ['gpt-4.1-mini'], note: '使用 OpenAI API 平台密钥，ChatGPT 订阅与 API 分别计费。' },
-    gemini: { brand: 'gemini', name: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', modelId: 'gemini-3.8-flash', models: ['gemini-3.8-flash'], note: '通过 Gemini 的 OpenAI 兼容接口连接，需手机能访问 Google 服务。' },
+    'kimi-code': { brand: 'kimi', name: 'Kimi', variant: 'Kimi Code 会员', baseUrl: 'https://api.kimi.com/coding/v1', modelId: 'k3-256k', models: ['k3-256k', 'k3'], keyUrl: 'https://www.kimi.com/code', note: '使用 Kimi Code 会员密钥；与开放平台密钥不通用。' },
+    'kimi-open': { brand: 'kimi', name: 'Kimi', variant: '开放平台 API', baseUrl: 'https://api.moonshot.cn/v1', modelId: 'kimi-k3', models: ['kimi-k3', 'kimi-k2.6'], keyUrl: 'https://platform.moonshot.cn/console/api-keys', note: '使用 Moonshot 开放平台密钥，按 API 用量计费。' },
+    deepseek: { brand: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', modelId: 'deepseek-flash', models: ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-chat', 'deepseek-reasoner'], keyUrl: 'https://platform.deepseek.com/api_keys', note: '使用 DeepSeek 开放平台的 API Key。' },
+    bailian: { brand: 'bailian', name: '阿里云百炼', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', modelId: 'qwen-plus', models: ['qwen-plus', 'qwen-turbo', 'qwen-max'], keyUrl: 'https://bailian.console.aliyun.com/', note: '默认北京地域；其他地域可在连接设置中修改地址。' },
+    zhipu: { brand: 'zhipu', name: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', modelId: '', models: [], keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys', note: '填写智谱开放平台中已开通的模型 ID。' },
+    volcengine: { brand: 'volcengine', name: '火山方舟', variant: '开放平台 API', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', modelId: '', models: [], keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey', note: '填写控制台中的模型 ID 或 ep- 开头的接入点 ID。' },
+    'volcengine-plan': { brand: 'volcengine', name: '火山方舟', variant: 'Coding Plan', baseUrl: 'https://ark.cn-beijing.volces.com/api/coding/v3', modelId: '', models: [], keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey', note: '使用 Coding Plan 专属密钥；套餐限支持的编程工具，请先确认此 App 的调用权限。' },
+    openai: { brand: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', modelId: 'gpt-4.1-mini', models: ['gpt-4.1-mini'], keyUrl: 'https://platform.openai.com/api-keys', note: '使用 OpenAI API 平台密钥，ChatGPT 订阅与 API 分别计费。' },
+    gemini: { brand: 'gemini', name: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', modelId: 'gemini-3.8-flash', models: ['gemini-3.8-flash'], keyUrl: 'https://aistudio.google.com/apikey', note: '通过 Gemini 的 OpenAI 兼容接口连接，需手机能访问 Google 服务。' },
     custom: { brand: 'custom', name: '自定义', baseUrl: '', modelId: '', models: [], note: '填写 OpenAI 兼容服务的地址、模型名称和密钥。Claude 原生接口需要兼容网关。' }
   };
   const brands = ['kimi', 'deepseek', 'bailian', 'zhipu', 'volcengine', 'openai', 'gemini', 'custom'];
@@ -19,6 +19,20 @@
   function detect(baseUrl) {
     const normalized = normalize(baseUrl);
     return Object.keys(presets).find(key => presets[key].baseUrl && normalize(presets[key].baseUrl) === normalized) || 'custom';
+  }
+  function defaultProfileName(providerKey, baseUrl, modelId) {
+    const cleanModel = String(modelId || '').trim();
+    const key = presets[providerKey] ? providerKey : detect(baseUrl);
+    const preset = presets[key];
+    if (preset && key !== 'custom') {
+      const label = t(preset.name);
+      return cleanModel ? `${label} · ${cleanModel}` : label;
+    }
+    try {
+      const host = new URL(normalize(baseUrl)).host;
+      if (host) return cleanModel ? `${host} · ${cleanModel}` : host;
+    } catch (_) { /* Fall back to modelId. */ }
+    return cleanModel;
   }
   function parseModelConfig(raw) {
     if (!raw || raw.length > 16000) throw new Error('请粘贴不超过 16000 字符的模型 JSON 配置');
@@ -49,8 +63,65 @@
   let renderedPreset = '';
   let customSelected = false;
   let savedFeedback = null;
+  let discoveredBaseUrl = '';
+  let discoveredModels = [];
   const $ = id => document.getElementById(id);
   const t = value => root.OfficeI18n?.text(value) || value;
+
+  function renderDiscoveredModels() {
+    const panel = $('modelDiscoveryPanel');
+    const list = $('modelDiscoveryList');
+    if (!panel || !list) return;
+    const currentUrl = normalize($('modelBaseUrl')?.value);
+    if (!discoveredModels.length || (discoveredBaseUrl && currentUrl !== discoveredBaseUrl)) {
+      panel.classList.add('hidden');
+      list.replaceChildren();
+      return;
+    }
+    panel.classList.remove('hidden');
+    const query = ($('modelDiscoverySearch')?.value || '').trim().toLowerCase();
+    const currentModel = ($('modelId')?.value || '').trim();
+    const matched = discoveredModels.filter(id => !query || id.toLowerCase().includes(query));
+    list.replaceChildren();
+    if (!matched.length) {
+      const empty = document.createElement('span');
+      empty.className = 'modelFetchNote';
+      empty.textContent = t('没有匹配的模型');
+      list.appendChild(empty);
+      return;
+    }
+    matched.forEach(value => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.discoveredModel = value;
+      button.textContent = value;
+      button.setAttribute('aria-pressed', String(value === currentModel));
+      button.addEventListener('click', () => {
+        $('modelId').value = value;
+        refresh();
+      });
+      list.appendChild(button);
+    });
+  }
+
+  function setDiscoveredModels(baseUrl, models) {
+    discoveredBaseUrl = normalize(baseUrl);
+    discoveredModels = Array.isArray(models) ? models.filter(Boolean) : [];
+    if ($('modelDiscoverySearch')) $('modelDiscoverySearch').value = '';
+    renderDiscoveredModels();
+  }
+
+  function clearDiscoveredModels(resetStatus = true) {
+    discoveredBaseUrl = '';
+    discoveredModels = [];
+    if ($('modelDiscoverySearch')) $('modelDiscoverySearch').value = '';
+    renderDiscoveredModels();
+    if (resetStatus && $('modelFetchStatus')) {
+      $('modelFetchStatus').textContent = t('不消耗 Token，可同时验证密钥');
+      $('modelFetchStatus').classList.remove('error');
+    }
+  }
+
   function refresh() {
     const key = $('modelProvider').value || 'custom';
     const preset = presets[key] || presets.custom;
@@ -80,16 +151,36 @@
     }
     $('modelVariantRow').classList.toggle('hidden', variants.length < 2);
     $('modelProviderHint').textContent = t(preset.note);
+    const billing = ['deepseek','kimi-open','openai'].includes(key);
+    $('openProviderBilling').classList.toggle('hidden', !billing || typeof root.AgentBridge?.openModelBillingPage !== 'function');
+    if ($('openProviderKeyPage')) {
+      $('openProviderKeyPage').classList.toggle('hidden', !preset.keyUrl);
+    }
     $('modelSuggestions').querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.modelSuggestion === $('modelId').value.trim())));
+    if (discoveredBaseUrl && normalize($('modelBaseUrl').value) !== discoveredBaseUrl) {
+      clearDiscoveredModels(true);
+    } else {
+      renderDiscoveredModels();
+    }
     $('modelId').placeholder = t(preset.modelId || '填写已开通的模型 ID');
     const reuse = Boolean(saved.hasApiKey) && normalize(saved.baseUrl) === normalize($('modelBaseUrl').value);
     $('modelApiKey').placeholder = t(reuse ? '已保存，留空继续使用' : '粘贴所选服务的 API Key');
-    $('modelKeyHint').textContent = t(reuse ? '密钥已保存在本机，留空继续使用。' : '切换服务后，请填写对应的密钥。');
+    if (reuse && saved.apiKeyPreview) {
+      $('modelKeyHint').textContent = root.OfficeI18n?.language === 'en'
+        ? `${t('已保存密钥')} (${saved.apiKeyPreview}); ${t('留空继续使用。')}`
+        : `${t('已保存密钥')}（${saved.apiKeyPreview}），${t('留空继续使用。')}`;
+    } else {
+      $('modelKeyHint').textContent = t(reuse ? '密钥已保存在本机，留空继续使用。' : '切换服务后，请填写对应的密钥。');
+    }
+    if (billing && !reuse) $('modelKeyHint').textContent = t('已有密钥可直接粘贴。充值后，用同一账号获取密钥。');
     let host = t('填写服务地址');
     try { host = new URL($('modelBaseUrl').value).host; } catch (_) { /* Incomplete form. */ }
     $('modelEndpointHost').textContent = host;
+    const currentEffort = $('modelReasoningEffort')?.value || 'auto';
     const dirty = normalize(saved.baseUrl) !== normalize($('modelBaseUrl').value)
-      || (saved.modelId || '') !== $('modelId').value.trim() || Boolean($('modelApiKey').value.trim());
+      || (saved.modelId || '') !== $('modelId').value.trim()
+      || (saved.reasoningEffort || 'auto') !== currentEffort
+      || Boolean($('modelApiKey').value.trim());
     $('testModelConnection').disabled = dirty || !saved.hasApiKey;
     const badge = $('modelConnectionBadge'), feedback = $('modelCheckResult');
     if (dirty && !savedFeedback) {
@@ -126,13 +217,25 @@
       $('modelEndpointDetails').open = true;
     }
     $('modelServiceChoices').open = false;
-    if (normalize($('modelBaseUrl').value) !== oldDestination) $('modelApiKey').value = '';
+    if (normalize($('modelBaseUrl').value) !== oldDestination) {
+      $('modelApiKey').value = '';
+      clearDiscoveredModels(true);
+    }
     refresh();
     $('modelBaseUrl').dispatchEvent(new Event('input', { bubbles: true }));
+    // Keep the two console links and the key field together above the sticky footer.
+    if (preset.keyUrl) $('modelApiKey').parentElement.scrollIntoView({block:'nearest'});
   }
   function sync(settings = {}, model = {}) {
     savedFeedback = null;
-    saved = { baseUrl: settings.baseUrl || '', modelId: settings.modelId || '', hasApiKey: Boolean(settings.hasApiKey) };
+    saved = {
+      baseUrl: settings.baseUrl || '',
+      modelId: settings.modelId || '',
+      hasApiKey: Boolean(settings.hasApiKey),
+      apiKeyPreview: settings.apiKeyPreview || '',
+      reasoningEffort: settings.reasoningEffort || 'auto'
+    };
+    if ($('modelReasoningEffort')) $('modelReasoningEffort').value = saved.reasoningEffort;
     $('modelProvider').value = detect($('modelBaseUrl').value);
     customSelected = Boolean(saved.baseUrl) && $('modelProvider').value === 'custom';
     $('modelServiceChoices').open = !saved.baseUrl;
@@ -142,6 +245,9 @@
     badge.dataset.state = model.verifiedAt ? 'verified' : 'pending';
     $('modelCheckResult').textContent = t(model.verifiedAt ? '已验证连接，可以继续使用或更换模型。' : '验证会发送一条短测试消息。');
     $('modelCheckResult').classList.remove('error');
+    if (discoveredBaseUrl && normalize($('modelBaseUrl').value) !== discoveredBaseUrl) {
+      clearDiscoveredModels(true);
+    }
     refresh();
   }
   function mount() {
@@ -152,7 +258,7 @@
     });
     const grid = $('modelProviderChoices'); grid.replaceChildren();
     brands.filter(brand => brand !== 'custom').forEach(brand => {
-      const key = Object.keys(presets).find(id => presets[id].brand === brand);
+      const key = brand === 'kimi' ? 'kimi-open' : Object.keys(presets).find(id => presets[id].brand === brand);
       const button = document.createElement('button'); button.type = 'button'; button.className = 'modelProviderChoice'; button.dataset.modelBrand = brand; button.textContent = t(presets[key].name); button.setAttribute('aria-pressed', 'false');
       button.addEventListener('click', () => {
         if (presets[selector.value]?.brand === brand) { $('modelServiceChoices').open = false; return; }
@@ -169,8 +275,13 @@
     $('modelBaseUrl').addEventListener('input', refresh);
     $('modelId').addEventListener('input', refresh);
     $('modelApiKey').addEventListener('input', refresh);
+    if ($('modelReasoningEffort')) $('modelReasoningEffort').addEventListener('change', refresh);
+    if ($('modelDiscoverySearch')) $('modelDiscoverySearch').addEventListener('input', renderDiscoveredModels);
   }
-  const api = { presets, brands, normalize, detect, parseModelConfig, mount, sync, refresh };
+  const api = {
+    presets, brands, normalize, detect, defaultProfileName, parseModelConfig,
+    mount, sync, refresh, setDiscoveredModels, clearDiscoveredModels
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ModelProviders = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -7,6 +7,9 @@ import java.security.*;
 import java.security.cert.*;
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /** Native-only credentials and HTTPS transport. Returned objects are public projections. */
@@ -18,13 +21,24 @@ final class ConnectorClient {
   private boolean pairingNetworkCompatibility,pendingNetworkCompatibility;
   interface Factory{ConnectorTransport create(ConnectorPolicy config,String secret,String authType,String deviceId,boolean networkCompatibility)throws Exception;}
   private final Factory factory;
+  private static final long BACKGROUND_GRACE_MS = 45_000L;
+  private final ScheduledExecutorService graceScheduler = Executors.newSingleThreadScheduledExecutor();
+  private ScheduledFuture<?> pendingSuspend;
   private volatile ConnectorTransport transport,connectingTransport;private volatile boolean foreground=true;private final Object transportLock=new Object();
   ConnectorClient(BridgeStore store){this(store,null);}
   ConnectorClient(BridgeStore store,Factory factory){this.store=store;this.factory=factory;}
   JSONObject transportState(){ConnectorTransport current=connectingTransport!=null?connectingTransport:transport;if(current!=null)return current.publicState();try{return new JSONObject().put("state","disconnected").put("path","unknown");}catch(Exception e){return new JSONObject();}}
   private ConnectorTransport make(ConnectorPolicy config,String secret,String type,String device)throws Exception{if(config.version==1)return new PinnedConnectorTransport();if(factory==null)throw new ConnectorException("rtc_unavailable","当前版本未提供跨网络连接");try{boolean compatibility="pair".equals(type)?pairingNetworkCompatibility:Boolean.TRUE.equals(active.opt("networkCompatibility"));ConnectorTransport first=factory.create(config,secret,type,device,compatibility);if(!"device".equals(type))return first;return new ConnectorHandoverTransport(first,()->factory.create(config,secret,type,device,compatibility),config.endpoint,config.host,config.pin,secret,active.getJSONObject("computer").getString("id"));}catch(LinkageError error){throw new ConnectorException("rtc_unavailable","跨网络组件未能加载");}}
   private ConnectorPolicy storedPolicy()throws Exception{int version=active.optInt("version",1);String query=version==2?"v=2&signal="+java.net.URLEncoder.encode(active.getString("endpoint"),"UTF-8")+"&signalPin="+active.getString("signalPin")+"&room="+active.getString("room"):"v=1&endpoint="+java.net.URLEncoder.encode(active.getString("endpoint"),"UTF-8");return ConnectorPolicy.parse("agentbridge://pair?"+query+"&pin="+active.getString("pin")+"&token=0000000000000000000000000000000000000000000",BuildConfig.DEBUG);}
-  void setForeground(boolean value){foreground=value;if(!value)suspend();}
+  void setForeground(boolean value){
+    foreground=value;
+    synchronized(transportLock){
+      if(pendingSuspend!=null){pendingSuspend.cancel(false);pendingSuspend=null;}
+      if(!value){
+        pendingSuspend=graceScheduler.schedule(()->{if(!foreground)suspend();},BACKGROUND_GRACE_MS,TimeUnit.MILLISECONDS);
+      }
+    }
+  }
   void networkChanged(){ConnectorTransport current=transport;if(foreground&&current!=null)current.networkChanged();}
   private void register(ConnectorTransport value,boolean connecting)throws Exception{synchronized(transportLock){if(!foreground){value.close();throw new ConnectorException("background","请返回应用后重新连接");}if(connecting)connectingTransport=value;else transport=value;}}
   void suspend(){ConnectorTransport current,attempt;synchronized(transportLock){current=transport;attempt=connectingTransport;transport=null;connectingTransport=null;}if(current!=null)current.close();if(attempt!=null&&attempt!=current)attempt.close();}
@@ -73,12 +87,15 @@ final class ConnectorClient {
     JSONObject outbox=active.optJSONObject("outbox");if(outbox==null){outbox=new JSONObject();active.put("outbox",outbox);}
     if("resolveSend".equals(action)){String sessionId=ConnectorPolicy.uuid(args.getString("sessionId"));JSONObject kept=outbox.optJSONObject(sessionId);if(kept!=null&&Arrays.asList("queued","running").contains(kept.optString("status")))throw new IllegalArgumentException("Send still active");outbox.remove(sessionId);store.saveConnector(active);return state();}
     String method="GET",route;
-    switch(action){case "status":route="/v1/status";break;case "sessions":route="/v1/sessions";break;case "session":route="/v1/sessions/"+ConnectorPolicy.uuid(args.getString("sessionId"));break;case "send":route="/v1/sessions/"+ConnectorPolicy.uuid(args.getString("sessionId"))+"/messages";method="POST";break;case "operation":route="/v1/operations/"+ConnectorPolicy.uuid(args.getString("operationId"));break;default:throw new IllegalArgumentException("Unknown connector action");}
+    switch(action){case "status":route="/v1/status";break;case "sessions":route="/v1/sessions";break;case "session":route="/v1/sessions/"+ConnectorPolicy.uuid(args.getString("sessionId"));break;case "send":route="/v1/sessions/"+ConnectorPolicy.uuid(args.getString("sessionId"))+"/messages";method="POST";break;case "operation":route="/v1/operations/"+ConnectorPolicy.uuid(args.getString("operationId"));break;case "changes":route="/v1/changes"+(args.has("sessionId")?"?sessionId="+ConnectorPolicy.uuid(args.getString("sessionId")):"");break;case "approvals":route="/v1/approvals";break;case "decideApproval":{String aid=args.getString("approvalId");if(!aid.matches("[A-Za-z0-9_-]{1,128}"))throw new IllegalArgumentException("Invalid approval id");route="/v1/approvals/"+aid;method="POST";break;}default:throw new IllegalArgumentException("Unknown connector action");}
     JSONObject body=null;if("send".equals(action)){String text=args.getString("text");if(text.trim().isEmpty()||text.length()>16000)throw new IllegalArgumentException("Invalid reply text");String requestId=ConnectorPolicy.uuid(args.getString("requestId")),sessionId=ConnectorPolicy.uuid(args.getString("sessionId"));JSONObject kept=outbox.optJSONObject(sessionId);if(kept!=null&&(!requestId.equals(kept.optString("requestId"))||!text.equals(kept.optString("text"))))throw new IllegalArgumentException("Unresolved send exists");
       outbox.put(sessionId,new JSONObject().put("requestId",requestId).put("sessionId",sessionId).put("computerId",args.getString("computerId")).put("text",text).put("status","unknown"));store.saveConnector(active);
-      body=new JSONObject().put("text",text).put("requestId",requestId);}
+      body=new JSONObject().put("text",text).put("requestId",requestId);}else if("decideApproval".equals(action)){String decision=args.getString("decision");if(!"allow_once".equals(decision)&&!"reject".equals(decision))throw new IllegalArgumentException("Invalid approval decision");body=new JSONObject().put("decision",decision);}
     JSONObject response=request(active.getString("endpoint"),active.getString("host"),active.getString("pin"),active.getString("deviceToken"),method,route,body),out=new JSONObject();
-    if("status".equals(action)){if(!active.getJSONObject("computer").getString("id").equals(response.getJSONObject("computer").optString("id")))throw new ConnectorException("computer_changed","电脑身份发生变化，请重新配对");JSONArray caps=new JSONArray(),rawCaps=response.optJSONArray("capabilities");if(rawCaps!=null)for(int i=0;i<rawCaps.length();i++)if(Arrays.asList("codex.sessions.read","codex.sessions.reply","agentharbor.sessions.read","agentharbor.sessions.reply").contains(rawCaps.optString(i)))caps.put(rawCaps.getString(i));out.put("computer",project(response.getJSONObject("computer"),"id","name")).put("online",response.optBoolean("online")).put("capabilities",caps).put("connection",transportState());return out;}
+    if("status".equals(action)){if(!active.getJSONObject("computer").getString("id").equals(response.getJSONObject("computer").optString("id")))throw new ConnectorException("computer_changed","电脑身份发生变化，请重新配对");JSONArray caps=new JSONArray(),rawCaps=response.optJSONArray("capabilities");if(rawCaps!=null)for(int i=0;i<rawCaps.length();i++)if(Arrays.asList("codex.sessions.read","codex.sessions.reply","agentharbor.sessions.read","agentharbor.sessions.reply").contains(rawCaps.optString(i)))caps.put(rawCaps.getString(i));out.put("computer",project(response.getJSONObject("computer"),"id","name")).put("online",response.optBoolean("online")).put("capabilities",caps).put("connection",transportState());if(response.has("dsh"))out.put("dsh",project(response.getJSONObject("dsh"),"available","authority","port"));return out;}
+    if("changes".equals(action)){JSONArray files=new JSONArray(),raw=response.optJSONArray("files");if(raw!=null)for(int i=0;i<Math.min(100,raw.length());i++)files.put(project(raw.getJSONObject(i),"path","fileName","directory","added","removed"));out.put("workspace",response.optString("workspace","")).put("files",files);return out;}
+    if("approvals".equals(action)){JSONArray items=new JSONArray(),raw=response.optJSONArray("approvals");if(raw!=null)for(int i=0;i<Math.min(50,raw.length());i++)items.put(project(raw.getJSONObject(i),"id","sessionId","backend","toolName","command","description","reason","status","createdAt"));out.put("approvals",items);return out;}
+    if("decideApproval".equals(action)&&response.has("approval")){out.put("approval",project(response.getJSONObject("approval"),"id","status","decidedAt"));return out;}
     if(response.has("operation")){JSONObject op=response.getJSONObject("operation");JSONObject safe=project(op,"id","sessionId","status");JSONObject kept=outbox.optJSONObject(op.optString("sessionId"));if(kept!=null){kept.put("operationId",op.getString("id")).put("status",op.getString("status"));if("completed".equals(op.optString("status")))outbox.remove(op.getString("sessionId"));store.saveConnector(active);}if(op.has("error"))safe.put("error","发送操作失败，请核对电脑连接器记录；不会自动重发。");return out.put("operation",safe);}
     if(response.has("session"))out.put("session",session(response.getJSONObject("session")));
     if(response.has("sessions")){JSONArray list=new JSONArray(),raw=response.getJSONArray("sessions");for(int i=0;i<Math.min(100,raw.length());i++)list.put(session(raw.getJSONObject(i)));out.put("sessions",list);}
@@ -88,5 +105,5 @@ final class ConnectorClient {
   private static JSONObject session(JSONObject value)throws Exception{return project(value,"id","title","agent","updatedAt","projectPath","status","canReply","replyReason","replyNotice");}
   private static JSONObject project(JSONObject value,String...keys)throws Exception{JSONObject out=new JSONObject();for(String key:keys)if(value.has(key)){Object item=value.get(key);if(item instanceof String||item instanceof Number||item instanceof Boolean)out.put(key,item);}return out;}
   private JSONObject request(String origin,String host,String pin,String token,String method,String route,JSONObject body)throws Exception{ConnectorTransport current=transport;if(current==null){current=make(storedPolicy(),active.getString("deviceToken"),"device",active.getString("deviceId"));register(current,false);}return current.request(origin,host,pin,token,method,route,body);}
-  void close(){suspend();}
+  void close(){synchronized(transportLock){if(pendingSuspend!=null){pendingSuspend.cancel(false);pendingSuspend=null;}}graceScheduler.shutdownNow();suspend();}
 }

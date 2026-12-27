@@ -10,14 +10,16 @@ Check Codex and Claude Code progress, add instructions, and keep the original se
 Ask the butler what needs your reply, or let it follow up within limits you set.<br>
 Each computer becomes an office; each task gets a pixel employee.
 
-[![Release](https://img.shields.io/github/v/release/otterview-labs/agentBridge?label=APK&color=3f6845)](https://github.com/BetaStreetOmnis/agentBridge/releases/latest)
+[![Release](https://img.shields.io/github/v/release/BetaStreetOmnis/agentBridge?label=APK&color=3f6845)](https://github.com/BetaStreetOmnis/agentBridge/releases/latest)
 [![CI](https://github.com/BetaStreetOmnis/agentBridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BetaStreetOmnis/agentBridge/actions/workflows/ci.yml)
 [![Android](https://img.shields.io/badge/Android-7.0%2B-3f6845)](https://betastreetomnis.github.io/agentBridge/en/)
-[![License](https://img.shields.io/github/license/otterview-labs/agentBridge)](LICENSE)
+[![License](https://img.shields.io/github/license/BetaStreetOmnis/agentBridge)](LICENSE)
 
 [简体中文](README.zh-CN.md) · **English**
 
-[Download page](https://betastreetomnis.github.io/agentBridge/en/) · [English APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge-en.apk) · [中文 APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge-zh.apk)
+**[Download the quick SSH preview](https://github.com/BetaStreetOmnis/agentBridge/releases/download/preview-0.5.62-ssh.1/agentBridge-zh-ssh-debug.apk)** · Chinese · ARM64 · 213 MB · [Release notes and checksums](https://github.com/BetaStreetOmnis/agentBridge/releases/tag/preview-0.5.62-ssh.1)
+
+Stable · [Download page](https://betastreetomnis.github.io/agentBridge/en/) · [English APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge-en.apk) · [中文 APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge-zh.apk)
 
 <a href="https://betastreetomnis.github.io/agentBridge/en/?v=20261010-mobile#demo"><img src="docs/screenshots/demo-mobile-en-20261010.jpg" width="760" alt="Office Town app recording: keep coding with AI from your phone"></a>
 
@@ -33,7 +35,21 @@ Each computer becomes an office; each task gets a pixel employee.
 
 </div>
 
-## Latest changes · 0.5.62 (2026-11-05, device acceptance pending)
+## Quick SSH preview · 0.5.62-ssh.1
+
+The Chinese ARM64 debug APK above includes offline voice resources. Enable SSH on your computer and make sure your phone can reach it. On macOS, turn on **System Settings → General → Sharing → Remote Login**.
+
+1. On the town screen, tap **添加电脑** (Add computer) → **SSH 直连** (Direct SSH).
+2. Paste a command such as `ssh -p 2222 demo@192.168.1.8` with your own port, username and address. The app fills in the fields for you. Omit `-p 2222` for the default port 22.
+3. Enter your computer password or tap **私钥** → **从文件导入私钥** to import a private key. Avoid the `.pub` file. Tap **连接并找任务** to connect and find tasks.
+
+Next time, open **已保存的电脑** (Saved computers) and tap **重新连接** (Reconnect).
+
+**Unsure of the address?** On the same network, try **局域网发现** (LAN discovery). It checks port 22 only. Use Direct SSH for other ports. If you connect but see no tasks, check that you signed in as the user running Codex or Claude Code.
+
+Direct SSH needs no desktop connector. If you have a pairing QR code open in AgentHarbor on your computer, you can also tap **扫码连接电脑**, scan the code and approve the connection on your computer.
+
+## Stable 0.5.62 · Chat drafts and reminders
 
 - **Create Rednote drafts in Butler chat**: describe the topic, image preference and reminder time to generate and save a title and body without filling out another form.
 - **Manage images and reminders in chat**: select one image with the system picker, reuse the latest image, reschedule or cancel a one-time reminder, and list saved drafts.
@@ -41,11 +57,11 @@ Each computer becomes an office; each task gets a pixel employee.
 
 Example: `帮我写一篇介绍深圳咖啡店的小红书笔记，配图，明天晚上八点提醒我。` Command and time parsing currently supports the documented Chinese examples. Copy generation requires a working Butler model; users select new images in the system picker.
 
-**Scheduled tasks send a reminder notification; publication must be confirmed in Rednote.** Unattended posting, multiple images and recurring reminders are not supported. The full local regression suite passed 270 tests, with 6 skipped. Live-model generation, the system picker, notifications and Rednote handoff still need device acceptance testing. Build and release status is tracked in [PR #92](https://github.com/BetaStreetOmnis/agentBridge/pull/92); download links above follow the latest published Release.
+**Scheduled tasks send a reminder notification; publication must be confirmed in Rednote.** Unattended posting, multiple images and recurring reminders are not supported. The full local regression suite passed 270 tests, with 6 skipped. Live-model generation, the system picker, notifications and Rednote handoff still need device acceptance testing. Build and release status is tracked in [PR #92](https://github.com/BetaStreetOmnis/agentBridge/pull/92); stable APK links follow the latest stable release.
 
 [Full changelog](CHANGELOG.md) · [Configuration and usage](docs/qa/note-chat-2026-11-05.md#用户可配置项) · [Verification scope and pending checks](docs/qa/note-chat-2026-11-05.md)
 
-## Get started
+## Get started with the stable release
 
 You need Android 7.0 or later and a Mac or Linux computer reachable over SSH, with an existing Codex or Claude Code session.
 
@@ -140,7 +156,7 @@ Java, Android WebView, JSch / SSH, WebSocket, and Android Service.
 Build requirements: JDK 17, Android SDK 35, and Build Tools 35.0.0. Tests also require Node.js 20 or later.
 
 ```bash
-git clone https://github.com/otterview-labs/agentBridge.git
+git clone https://github.com/BetaStreetOmnis/agentBridge.git
 cd agentBridge/android
 ./gradlew assembleDebug lintZhDebug lintEnDebug
 ```

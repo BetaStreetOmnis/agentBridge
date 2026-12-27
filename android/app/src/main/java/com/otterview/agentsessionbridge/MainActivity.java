@@ -52,6 +52,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class MainActivity extends Activity {
+  private static final int REQUEST_SSH_KEY = 41031;
+  private android.webkit.ValueCallback<android.net.Uri[]> keyPicker;
+
   private static final int REQUEST_VOICE = 41024;
   private static final int REQUEST_NOTIFICATIONS = 41025;
   private static final int RESULT_NOTIFICATION_ID = 41027;
@@ -318,6 +321,21 @@ public final class MainActivity extends Activity {
       }
     });
     webView.setWebChromeClient(new WebChromeClient() {
+      @Override public boolean onShowFileChooser(WebView view,
+          android.webkit.ValueCallback<android.net.Uri[]> callback, FileChooserParams params) {
+        if (!"file:///android_asset/phone.html".equals(view.getUrl()) || keyPicker != null
+            || params.getMode() != FileChooserParams.MODE_OPEN) return false;
+        keyPicker = callback;
+        try {
+          startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+              .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQUEST_SSH_KEY);
+        } catch (android.content.ActivityNotFoundException | SecurityException error) {
+          keyPicker = null;
+          callback.onReceiveValue(null);
+        }
+        return true;
+      }
+
       @Override public boolean onConsoleMessage(ConsoleMessage message) {
         Log.d("AgentBridgeJS", message.lineNumber() + ":" + message.message());
         return true;
@@ -1062,6 +1080,15 @@ public final class MainActivity extends Activity {
     new com.google.zxing.integration.android.IntentIntegrator(this).setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE).setPrompt(UiText.text("扫描电脑连接器的配对二维码")).setBeepEnabled(false).setOrientationLocked(false).initiateScan();
   }
   @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+    if (requestCode == REQUEST_SSH_KEY) {
+      android.webkit.ValueCallback<android.net.Uri[]> callback = keyPicker;
+      keyPicker = null;
+      android.net.Uri uri = resultCode == RESULT_OK && data != null ? data.getData() : null;
+      boolean allowed = uri != null && "content".equals(uri.getScheme())
+          && android.provider.DocumentsContract.isDocumentUri(this, uri);
+      if (callback != null) callback.onReceiveValue(allowed ? new android.net.Uri[]{uri} : null);
+      return;
+    }
     com.google.zxing.integration.android.IntentResult result=com.google.zxing.integration.android.IntentIntegrator.parseActivityResult(requestCode,resultCode,data);
     if(result!=null){if(result.getContents()!=null)connectorBridge.acceptUri(result.getContents());else connectorEvent("scan_cancelled",0);return;}
     super.onActivityResult(requestCode,resultCode,data);
@@ -1118,6 +1145,10 @@ public final class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    if (keyPicker != null) {
+      keyPicker.onReceiveValue(null);
+      keyPicker = null;
+    }
     if(connectorBridge!=null)connectorBridge.close();
     cancelCloudSynthesis();
     speechExecutor.shutdownNow();

@@ -450,18 +450,48 @@
     scheduleChatLayout();
   }
 
-  $('openAdd').addEventListener('click', () => {
-    if (!$('appearanceBackdrop').classList.contains('hidden') && !closeSheet('appearanceBackdrop')) return;
+  function startSsh(scan) {
+    for (const id of ['appearanceBackdrop', 'connectorBackdrop']) {
+      if (!$(id).classList.contains('hidden') && !closeSheet(id)) return;
+    }
     $('scanPrefix').value = state.networkHint || '';
     openMachineSheet();
-  });
-  $('openScan').addEventListener('click', () => {
-    if (!$('appearanceBackdrop').classList.contains('hidden') && !closeSheet('appearanceBackdrop')) return;
-    $('scanPrefix').value = state.networkHint || '';
-    openMachineSheet();
-    $('scanDetails').open = true;
-    setTimeout(() => runScan(), 50);
-  });
+    if (scan) {
+      $('scanDetails').hidden = false;
+      $('scanDetails').open = true;
+      if ($('scanPrefix').value) void runScan();
+      else $('scanPrefix').focus();
+    } else $('machineHost').focus({preventScroll:true});
+  }
+  for (const id of ['openAdd', 'quickSshAdd']) $(id).addEventListener('click', () => startSsh(false));
+  for (const id of ['openScan', 'quickSshScan']) $(id).addEventListener('click', () => startSsh(true));
+
+  let importedKey = '', keyRead = 0;
+  function clearImportedKey() {
+    keyRead++;
+    importedKey = '';
+    $('sshKeyFile').value = '';
+    $('chooseSshKey').textContent = t('从文件导入私钥');
+  }
+  $('machineKey').addEventListener('input', clearImportedKey);
+  $('chooseSshKey').onclick = () => $('sshKeyFile').click();
+  $('sshKeyFile').onchange = async () => {
+    const file = $('sshKeyFile').files[0];
+    if (!file) return;
+    clearImportedKey();
+    const read = keyRead;
+    try {
+      if (!file.size || file.size > 65536) throw Error();
+      const key = (await file.text()).trim();
+      if (read !== keyRead) return;
+      if (!/^-----BEGIN ((?:OPENSSH |RSA |EC |DSA )?PRIVATE KEY)-----[\s\S]+-----END \1-----$/.test(key)) throw Error();
+      importedKey = key + '\n';
+      $('machineKey').value = '';
+      $('chooseSshKey').textContent = t('已导入私钥 · 更换文件');
+    } catch {
+      if (read === keyRead) toast(t('请选择 64 KB 以内的 SSH 私钥文件，不要选 .pub 公钥。'));
+    }
+  };
   $('refreshAll').addEventListener('click', refreshAll);
   $('runScan').addEventListener('click', runScan);
   $('machineForm').addEventListener('submit', saveMachine);
@@ -472,7 +502,21 @@
     if (/^ssh(?:\s|:\/\/)|@/.test($('machineHost').value)) applySshConnection(false);
   });
   $('machineHost').addEventListener('keydown', event => {
-    if (event.key === 'Enter') applySshConnection();
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    if (applySshConnection()) {
+      ($('machineUsername').value.trim() ? $(state.authType === 'key' ? 'chooseSshKey' : 'machinePassword') : $('machineUsername')).focus();
+    }
+  });
+  $('machineUsername').addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    $(state.authType === 'key' ? 'chooseSshKey' : 'machinePassword').focus();
+  });
+  $('machinePort').addEventListener('input', () => {
+    if ($('machineUsername').value.trim() && !$('machineSetupHint').classList.contains('error')) {
+      $('machineSetupHint').textContent = t('端口 {port} · 填写密码或选择私钥').replace('{port}', $('machinePort').value);
+    }
   });
   $('machinePort').addEventListener('invalid', () => { $('machineAdvanced').open = true; });
   $('frpForm').addEventListener('submit', saveFrpServer);
@@ -508,6 +552,10 @@
     if (state.sending || !$('busy').classList.contains('hidden')) return false;
     if (id === 'voiceBackdrop') stopVoiceSettingsTest(false);
     $(id).classList.add('hidden');
+    if (id === 'machineBackdrop') {
+      clearImportedKey();
+      $('machinePassword').value = $('machineKey').value = $('machineOpenCodePassword').value = '';
+    }
     if (id === 'cloudBackdrop') {
       $('modelImportText').value = '';
       $('modelApiKey').value = '';
@@ -715,6 +763,11 @@
       row.type = 'button';
       row.addEventListener('click', () => {
         $('machineHost').value = host;
+        $('machinePort').value = 22;
+        $('machineHost').setCustomValidity('');
+        $('scanDetails').open = false;
+        applySshConnection();
+        $('machineUsername').focus();
         if (!$('machineName').value) $('machineName').value = `${t("办公室 ")}${host.split('.').pop()}`;
         toast(t("已填入 SSH 地址"));
       });
@@ -728,14 +781,11 @@
       const parsed = BridgeSetup.parseSshConnection(input.value);
       if (replaceHost) input.value = parsed.host;
       if (parsed.username) $('machineUsername').value = parsed.username;
-      if (parsed.port) {
-        $('machinePort').value = parsed.port;
-        if (parsed.port !== 22) $('machineAdvanced').open = true;
-      }
+      if (parsed.port) $('machinePort').value = parsed.port;
       input.setCustomValidity('');
       $('machineSetupHint').classList.remove('error');
-      $('machineSetupHint').textContent = parsed.username
-        ? t('已填入账号和端口，接着填写密码或私钥。')
+      $('machineSetupHint').textContent = $('machineUsername').value.trim()
+        ? t('端口 {port} · 填写密码或选择私钥').replace('{port}', $('machinePort').value)
         : t('填写运行 Codex 或 Claude Code 的电脑登录账号。');
       return parsed;
     } catch (error) {
@@ -752,6 +802,10 @@
     event.preventDefault();
     if (state.machineSaving) return;
     if (!applySshConnection() || !$('machineForm').reportValidity()) return;
+    if (state.authType === 'key' && !$('machineId').value && !importedKey && !$('machineKey').value.trim()) {
+      toast(t('请先导入或粘贴私钥'));
+      return;
+    }
     const isNew = $('machineForm').dataset.newMachine === 'true';
     const host = $('machineHost').value.trim();
     const payload = {
@@ -761,8 +815,8 @@
       username: $('machineUsername').value.trim(),
       port: Number($('machinePort').value || 22),
       authType: state.authType,
-      password: $('machinePassword').value,
-      privateKey: $('machineKey').value,
+      password: state.authType === 'password' ? $('machinePassword').value : '',
+      privateKey: state.authType === 'key' ? importedKey || $('machineKey').value : '',
       opencodePort: Number($('machineOpenCodePort').value || 0),
       opencodeUsername: $('machineOpenCodeUsername').value.trim() || 'opencode',
       opencodePassword: $('machineOpenCodePassword').value
@@ -1598,7 +1652,8 @@
   }
 
   function openMachineSheet(machine) {
-    $('machineSheetTitle').textContent = machine ? `${t("编辑 ")}${machine.name}` : t("添加 SSH 机器");
+    clearImportedKey();
+    $('machineSheetTitle').textContent = machine ? `${t("编辑 ")}${machine.name}` : t('SSH 直连');
     $('machineId').value = machine ? machine.id : '';
     $('machineName').value = machine ? machine.name : '';
     $('machineHost').value = machine ? machine.host : '';
@@ -1610,11 +1665,12 @@
     $('machineOpenCodePassword').placeholder = machine?.hasOpenCodePassword ? t("已保存，留空则不修改") : '';
     $('openCodeSettings').open = Boolean(machine?.opencodePort);
     $('scanDetails').open = false;
+    $('scanDetails').hidden = true;
     $('machineAdvanced').open = Boolean(machine);
     $('machineForm').dataset.newMachine = String(!machine);
     $('saveMachineButton').textContent = machine ? t('保存并测试连接') : t('连接并找任务');
     $('machineHost').setCustomValidity('');
-    $('machineSetupHint').textContent = t('粘贴电脑显示的 ssh 连接命令，可自动填写账号和端口。');
+    $('machineSetupHint').textContent = t('粘贴 SSH 命令可自动填入账号和端口。');
     $('machineSetupHint').classList.remove('error');
     // Saved credentials never reach the page; an empty field keeps them.
     $('machinePassword').value = '';
@@ -1628,6 +1684,7 @@
     $('keyLabel').classList.toggle('hidden', state.authType !== 'key');
     $('scanResult').textContent = '';
     openSheet('machineBackdrop');
+    $('machineForm').closest('.sheet').scrollTop = 0;
   }
 
   function openFrpSheet() {
@@ -1808,7 +1865,30 @@
     return t("不上公网");
   }
 
+  let savedSshMachines;
+  function renderSavedSsh() {
+    if (savedSshMachines === state.machines) return;
+    savedSshMachines = state.machines;
+    $('savedSsh').hidden = !state.machines.length;
+    $('savedSshList').replaceChildren(...state.machines.map(machine => {
+      const row = element('div', 'savedSshRow');
+      const edit = actionButton(machine.name, () => {
+        if (closeSheet('connectorBackdrop')) openMachineSheet(machine);
+      });
+      edit.appendChild(element('small', '', [machine.username, machine.host].filter(Boolean).join('@') + (machine.port && machine.port !== 22 ? ':' + machine.port : '')));
+      row.append(edit, actionButton(t('重新连接'), async () => {
+        if (!closeSheet('connectorBackdrop')) return;
+        const result = await call('probeMachine', t('正在测试 SSH 连接…'), machine.id);
+        await loadState();
+        if (result.ok) discoverMachine(machine.id);
+        else openMachineSheet(state.machines.find(m => m.id === machine.id) || machine);
+      }));
+      return row;
+    }));
+  }
+
   function render() {
+    renderSavedSsh();
     document.body.dataset.scene = state.scene;
     document.body.dataset.view = state.view;
     $('butlerChatDock').classList.toggle('hidden', state.view !== 'butler');
@@ -1853,8 +1933,7 @@
       welcomeAvatar.setAttribute('aria-hidden', 'true');
       welcomeAvatar.appendChild(employeeSprite('pi', 2));
       empty.append(welcomeAvatar, element('h3', '', t("把电脑里的助手带在身边")),
-        element('p', '', t("点击上方扫码连接，在连接页面查看和回复电脑授权的会话。")),
-        element('p', 'emptyAdvancedHint', t("需要 SSH 直连？前往设置 → 高级设置。")));
+        element('p', '', t("点「添加电脑」，扫码连接或直接使用 SSH。")));
       container.appendChild(empty);
       return;
     }

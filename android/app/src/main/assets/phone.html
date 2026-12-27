@@ -36,10 +36,10 @@
 
   <div class="townEntries" id="townEntries">
     <div class="connectorEntry">
-      <button id="openConnector" type="button" aria-label="扫码连接电脑" aria-describedby="connectorEntryDescription">
+      <button id="openConnector" type="button" aria-label="添加电脑" aria-describedby="connectorEntryDescription">
         <svg class="connectorEntryIcon uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><path d="M8 8h3v3H8zm5 5h3v3h-3zm0-5h3m-8 5v3"/></svg>
-        <span class="connectorEntryCompact" aria-hidden="true" id="connectorEntryCompact">扫码配对</span>
-        <span class="connectorEntryText"><strong id="connectorEntryTitle">扫码连接电脑</strong><span id="connectorEntryDescription">在手机查看和回复电脑会话</span></span>
+        <span class="connectorEntryCompact" aria-hidden="true" id="connectorEntryCompact">添加电脑</span>
+        <span class="connectorEntryText"><strong id="connectorEntryTitle">添加电脑</strong><span id="connectorEntryDescription">扫码、SSH 或局域网发现</span></span>
         <svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
       </button>
     </div>
@@ -180,7 +180,7 @@
 <div class="sheetBackdrop hidden" id="appearanceBackdrop">
   <section class="sheet appearanceSheet" role="dialog" aria-modal="true" aria-labelledby="appearanceTitle">
     <header><h2 id="appearanceTitle">设置</h2><button class="iconButton subtle" type="button" data-close="appearanceBackdrop" aria-label="关闭设置"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
-    <button class="settingsJobs settingsConnector" type="button" id="openConnectorFromSettings">扫码连接电脑</button>
+    <button class="settingsJobs settingsConnector" type="button" id="openConnectorFromSettings">添加电脑</button>
     <p class="appearanceHint">连接桌面客户端，查看和回复电脑授权的会话，无需配置 SSH。</p>
     <h3>界面风格</h3>
     <p class="appearanceHint">切换展示方式，电脑和任务保持对应。选择后立即生效。</p>
@@ -206,7 +206,7 @@
   <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="machineSheetTitle">
     <header>
       <div>
-        <h2 id="machineSheetTitle">添加 SSH 机器</h2>
+        <h2 id="machineSheetTitle">SSH 直连</h2>
       </div>
       <button class="iconButton subtle" data-close="machineBackdrop" aria-label="关闭机器设置"><svg class="uiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </header>
@@ -223,19 +223,23 @@
     </details>
     <form id="machineForm">
       <input type="hidden" id="machineId">
-      <p class="formNote">手机和电脑先连同一网络。Mac 开启「远程登录」；Linux 开启 SSH 服务。</p>
-      <label>电脑地址或 SSH 命令<input id="machineHost" placeholder="ssh 你的账号@192.168.1.8" autocapitalize="none" spellcheck="false" maxlength="2048" required aria-describedby="machineSetupHint"></label>
+      <label>电脑地址或 SSH 命令<input enterkeyhint="next" id="machineHost" autocomplete="off" placeholder="ssh 你的账号@192.168.1.8" autocapitalize="none" spellcheck="false" maxlength="2048" required aria-describedby="machineSetupHint"></label>
       <p class="formNote" id="machineSetupHint" role="status">粘贴电脑显示的 ssh 连接命令，可自动填写账号和端口。</p>
-      <label>电脑登录账号<input id="machineUsername" placeholder="电脑终端运行 whoami 可查看" autocapitalize="none" spellcheck="false" required></label>
+      <label>电脑登录账号<input id="machineUsername" autocomplete="off" enterkeyhint="next" placeholder="电脑终端运行 whoami 可查看" autocapitalize="none" spellcheck="false" required></label>
       <div class="authRow">
         <button type="button" class="chip active" data-auth="password">密码</button>
         <button type="button" class="chip" data-auth="key">私钥</button>
       </div>
-      <label id="passwordLabel">SSH 密码<input id="machinePassword" type="password" autocomplete="off"></label>
-      <label id="keyLabel" class="hidden">私钥内容<textarea id="machineKey" rows="6" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea></label>
+      <label id="passwordLabel">SSH 密码<input id="machinePassword" enterkeyhint="go" type="password" autocomplete="off"></label>
+      <div id="keyLabel" class="hidden">
+        <button type="button" id="chooseSshKey" class="smallAction">从文件导入私钥</button>
+        <input type="file" id="sshKeyFile" hidden>
+        <label for="machineKey">或粘贴私钥</label><textarea id="machineKey" rows="6" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea></div>
+      <button class="primaryAction wide" id="saveMachineButton" type="submit">连接并找任务</button>
       <details class="setupDetails" id="machineAdvanced">
         <summary>名称与端口（可选）</summary>
         <div class="setupFields">
+      <p class="formNote">手机和电脑先连同一网络。Mac 开启「远程登录」；Linux 开启 SSH 服务。</p>
           <label>办公室名称<input id="machineName" placeholder="留空时按电脑地址命名"></label>
           <label>SSH 端口<input id="machinePort" type="number" min="1" max="65535" inputmode="numeric" value="22" required></label>
         </div>
@@ -251,7 +255,6 @@
         </div>
       </details>
       <p class="formNote">凭据只保存在这台手机的应用私有存储；首次连接会记录机器指纹，指纹变化会拒绝连接。</p>
-      <button class="primaryAction wide" id="saveMachineButton" type="submit">连接并找任务</button>
     </form>
   </section>
 </div>
@@ -582,18 +585,24 @@
 
 <div class="sheetBackdrop hidden" id="connectorBackdrop">
   <section class="sheet connectorSheet" role="dialog" aria-modal="true" aria-labelledby="connectorTitle">
-    <header><div><h2 id="connectorTitle" tabindex="-1">连接电脑</h2><p>在手机查看和回复电脑授权的会话。</p></div><button class="iconButton subtle" data-close="connectorBackdrop" aria-label="关闭电脑连接">✕</button></header>
+    <header><div><h2 id="connectorTitle" tabindex="-1">连接电脑</h2></div><button class="iconButton subtle" data-close="connectorBackdrop" aria-label="关闭电脑连接">✕</button></header>
+    <div class="quickSsh">
+      <button class="smallAction dark" id="connectorScan">扫码连接电脑</button>
+      <button id="quickSshAdd" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>SSH 直连</button>
+      <button id="quickSshScan" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9q10-9 20 0M5 13q7-6 14 0m-11 4q4-4 8 0"/><circle cx="12" cy="20" r="1"/></svg>局域网发现</button>
+    </div>
+    <details id="savedSsh" hidden><summary>已保存的电脑</summary><div id="savedSshList"></div></details>
     <section class="connectorState" aria-labelledby="connectorComputer">
       <h3 id="connectorComputer">先在电脑打开二维码</h3>
       <p id="connectorStatus" role="status" aria-live="polite">尚未配对</p>
       <ol id="connectorGuide" class="connectorGuide">
         <li>在电脑打开 AgentHarbor 的手机连接页面。</li>
         <li>在电脑生成配对二维码。</li>
-        <li>用下面的按钮扫码，再到电脑允许连接。</li>
+        <li>点「扫码连接电脑」，扫码后在电脑上允许连接。</li>
       </ol>
       <p id="connectorPairCode" class="connectorPairCode" hidden></p>
       <p id="connectorNext" hidden></p>
-      <div class="connectorActions connectorMainActions"><button class="smallAction dark" id="connectorScan">扫码连接电脑</button><button class="smallAction" id="connectorRefresh" hidden>刷新连接</button></div>
+      <div class="connectorActions connectorMainActions"><button class="smallAction" id="connectorRefresh" hidden>刷新连接</button></div>
     </section>
     <section id="connectorSessionList" hidden aria-labelledby="connectorSessionsTitle"><h3 id="connectorSessionsTitle">选择要查看的会话</h3><p id="connectorCount"></p><div id="connectorSessions" class="connectorSessions"></div></section>
     <section id="connectorConversation" hidden><h3 id="connectorSessionTitle"></h3><p id="connectorSessionMeta"></p><div id="connectorMessages" class="connectorMessages"></div><p id="connectorMore"></p><label>回复此会话<textarea id="connectorReply" rows="3" maxlength="16000"></textarea></label><div class="connectorActions"><button class="smallAction dark" id="connectorSend">发送回复</button><button class="smallAction" id="connectorResolve" hidden>已核实，开始新回复</button></div><p id="connectorOperation" role="status" aria-live="polite"></p></section>

@@ -12,12 +12,21 @@
       return Number(value);
     };
     if (/^ssh\s/.test(text)) {
-      if ((text.match(/"/g) || []).length % 2 || (text.match(/'/g) || []).length % 2)
-        throw new Error('SSH 命令中的引号不完整');
-      const tokens = text.match(/"[^"]*"|'[^']*'|[^\s"']+/g) || [];
-      if (tokens.join('').replace(/["']/g, '') !== text.replace(/\s|["']/g, ''))
-        throw new Error('SSH 命令中的引号不完整');
-      const args = tokens.slice(1).map(value => value.replace(/^(['"])(.*)\1$/, '$2'));
+      // Only join quoted pieces of the same argument. Never evaluate shell input.
+      const args = [];
+      let part = '', quote = '';
+      for (const char of text.slice(3).trim()) {
+        if (quote) {
+          if (char === quote) quote = '';
+          else part += char;
+        } else if (char === '"' || char === "'") quote = char;
+        else if (/\s/.test(char)) {
+          if (part) args.push(part);
+          part = '';
+        } else part += char;
+      }
+      if (quote) throw new Error('SSH 命令中的引号不完整');
+      if (part) args.push(part);
       const targets = [];
       for (let i = 0; i < args.length; i++) {
         const value = args[i];
@@ -70,7 +79,7 @@
     target = target.replace(/^\[([0-9a-fA-F:.]+)\]$/, '$1');
     if (!/^[a-zA-Z0-9_.-]+$/.test(target) && !/^[0-9a-fA-F:.]*:[0-9a-fA-F:.]+$/.test(target))
       throw new Error('SSH 主机地址格式不正确');
-    if (target.startsWith('-') || (username && !/^[a-zA-Z0-9_.-]+\$?$/.test(username)))
+    if (target.startsWith('-') || (username && !/^[a-zA-Z0-9_.-]+(?:@[a-zA-Z0-9_.-]+)*\$?$/.test(username)))
       throw new Error('SSH 主机或账号格式不正确');
     if (target.includes(':')) {
       try { new URL('http://[' + target + ']/'); }

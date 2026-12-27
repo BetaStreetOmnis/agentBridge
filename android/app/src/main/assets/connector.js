@@ -22,11 +22,11 @@
  function controls(){$('connectorPairingCompatibility').disabled=working||publicState.pending;$('connectorCompatibility').disabled=working||!publicState.paired||publicState.pending;const pending=sends.get(key());$('connectorSend').disabled=working||publicState.pending||!online||!selected?.canReply||!canSendReplies()||pending?.operationId&&['queued','running'].includes(pending.status)||pending?.status==='failed';$('connectorSend').textContent=t(pending?.status==='unknown'?'重试同一发送':'发送回复');$('connectorReply').readOnly=!!pending;$('connectorResolve').hidden=!['failed','unknown'].includes(pending?.status);$('connectorImportButton').disabled=working;$('connectorScan').disabled=working;$('connectorForget').disabled=working||!publicState.paired;$('connectorRescan').disabled=working;$('connectorRefresh').disabled=working;presentation();publish();}
  function presentation(){
   const pending=!!publicState.pending,paired=!!publicState.paired&&!pending;
-  const entryTitle=t(paired?'查看电脑会话':pending?'确认电脑配对':'扫码连接电脑');
+  const entryTitle=t(paired?'查看电脑会话':pending?'确认电脑配对':'添加电脑');
   $('connectorEntryTitle').textContent=entryTitle;
-  $('connectorEntryCompact').textContent=t(paired?'会话列表':pending?'确认配对':'扫码配对');
+  $('connectorEntryCompact').textContent=t(paired?'会话列表':pending?'确认配对':'添加电脑');
   $('openConnector').setAttribute('aria-label',entryTitle);
-  $('connectorEntryDescription').textContent=paired?(publicState.computer?.name||t('已配对电脑')):t(pending?'请在电脑允许连接':'在手机查看和回复电脑会话');
+  $('connectorEntryDescription').textContent=paired?(publicState.computer?.name||t('已配对电脑')):t(pending?'请在电脑允许连接':'扫码、SSH 或局域网发现');
   $('connectorComputer').textContent=pending?t('请在电脑允许连接'):paired?(publicState.computer?.name||t('已配对电脑')):t('先在电脑打开二维码');
   $('connectorGuide').hidden=paired||pending;
   $('connectorScan').hidden=paired||pending;

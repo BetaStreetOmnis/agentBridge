@@ -2918,3 +2918,53 @@ test('official billing and key screens keep the selected API and never receive c
   assert.ok(await page.locator('#openProviderBilling').isHidden());
   assert.equal(await page.locator('#modelApiKey').inputValue(),'');
 });
+
+test('town SSH shortcut parses pasted commands, imports a key and clears secrets on close', async t=>{
+  const page=await openPhone(t);
+  await page.setViewportSize({width:360,height:740});
+  await page.locator('#openConnector').tap();
+  if(process.env.SSH_SHOTS) await page.screenshot({path:process.env.SSH_SHOTS+'/add.png'});
+  await page.locator('#quickSshAdd').tap();
+  assert.equal(await page.locator('.sheetBackdrop:not(.hidden)').count(),1);
+  const host=page.locator('#machineHost');
+  assert.ok(await host.evaluate(e=>e===document.activeElement));
+  await host.fill('ssh -p 2222 "demo"@192.168.1.8');
+  await host.press('Enter');
+  assert.equal(await host.inputValue(),'192.168.1.8');
+  assert.equal(await page.locator('#machinePort').inputValue(),'2222');
+  assert.equal(await page.locator('#machineUsername').inputValue(),'demo');
+  assert.ok(await page.locator('#machinePassword').evaluate(e=>e===document.activeElement));
+  if(process.env.SSH_SHOTS) await page.screenshot({path:process.env.SSH_SHOTS+'/ssh.png'});
+  await page.locator('[data-auth=key]').tap();
+  await page.locator('#sshKeyFile').setInputFiles({name:'id_demo',mimeType:'text/plain',buffer:Buffer.from('-----BEGIN OPENSSH PRIVATE KEY-----\nfixture-only\n-----END OPENSSH PRIVATE KEY-----')});
+  await page.locator('#chooseSshKey').filter({hasText:'已导入'}).waitFor();
+  assert.equal(await page.locator('#machineKey').inputValue(),'');
+  await page.evaluate(()=>{
+    window.AgentBridge.saveMachine=raw=>{const m=JSON.parse(raw);window.keySent=m.privateKey.includes('fixture-only');return JSON.stringify({ok:false,error:'fixture'});};
+  });
+  await page.locator('#saveMachineButton').tap();
+  await page.waitForFunction(()=>window.keySent);
+  await page.locator('[data-close=machineBackdrop]').tap();
+  await page.locator('#openConnector').tap();
+  await page.locator('#quickSshAdd').tap();
+  assert.equal(await page.locator('#machinePort').inputValue(),'22');
+  assert.equal(await page.locator('#chooseSshKey').textContent(),'从文件导入私钥');
+});
+
+test('town LAN choice fills the selected address and saved SSH reconnect uses the saved id',async t=>{
+  const page=await openPhone(t);
+  await page.evaluate(()=>{
+    AgentBridge.scanNetwork=prefix=>JSON.stringify({ok:true,data:{hosts:[prefix+'.56']}});
+    AgentBridge.probeMachine=id=>{window.probed=id;return JSON.stringify({ok:true,data:{}});};
+  });
+  await page.locator('#openConnector').tap();
+  await page.locator('#quickSshScan').tap();
+  await page.locator('button.scanHost').tap();
+  assert.equal(await page.locator('#machineHost').inputValue(),'192.168.1.56');
+  assert.ok(await page.locator('#machineUsername').evaluate(e=>e===document.activeElement));
+  await page.locator('[data-close=machineBackdrop]').tap();
+  await page.locator('#openConnector').tap();
+  await page.locator('#savedSsh summary').tap();
+  await page.locator('.savedSshRow').last().getByText('重新连接').tap();
+  await page.waitForFunction(()=>window.probed===2);
+});

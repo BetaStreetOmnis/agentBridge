@@ -10,14 +10,16 @@
 管家帮你找出待回复的事，也可以按你定的范围持续跟进。<br>
 每台电脑一间办公室，每个任务一位像素员工。
 
-[![Release](https://img.shields.io/github/v/release/otterview-labs/agentBridge?label=APK&color=3f6845)](https://github.com/BetaStreetOmnis/agentBridge/releases/latest)
+[![Release](https://img.shields.io/github/v/release/BetaStreetOmnis/agentBridge?label=APK&color=3f6845)](https://github.com/BetaStreetOmnis/agentBridge/releases/latest)
 [![CI](https://github.com/BetaStreetOmnis/agentBridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BetaStreetOmnis/agentBridge/actions/workflows/ci.yml)
 [![Android](https://img.shields.io/badge/Android-7.0%2B-3f6845)](https://betastreetomnis.github.io/agentBridge/)
-[![License](https://img.shields.io/github/license/otterview-labs/agentBridge)](LICENSE)
+[![License](https://img.shields.io/github/license/BetaStreetOmnis/agentBridge)](LICENSE)
 
-[中文](README.md) · **[English README](README.md)**
+**简体中文** · [English](README.md)
 
-[下载页](https://betastreetomnis.github.io/agentBridge/) · [English download page](https://betastreetomnis.github.io/agentBridge/en/) · [中文 APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge-zh.apk) · [English APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge-en.apk)
+**[下载 SSH 快速连接体验版](https://github.com/BetaStreetOmnis/agentBridge/releases/download/preview-0.5.62-ssh.1/agentBridge-zh-ssh-debug.apk)** · 中文 · ARM64 · 约 213 MB · [版本说明与校验文件](https://github.com/BetaStreetOmnis/agentBridge/releases/tag/preview-0.5.62-ssh.1)
+
+正式版 · [下载页](https://betastreetomnis.github.io/agentBridge/) · [English download page](https://betastreetomnis.github.io/agentBridge/en/) · [中文 APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge-zh.apk) · [English APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge-en.apk)
 
 <a href="https://betastreetomnis.github.io/agentBridge/?v=20261010-mobile#demo"><img src="docs/screenshots/demo-mobile-zh-20261010.jpg" width="760" alt="办公小镇 App 录屏：离开电脑，也能接着用 AI 写代码"></a>
 
@@ -33,7 +35,21 @@
 
 </div>
 
-## 最近更新 · 0.5.62（2026-11-05，手机验收待完成）
+## SSH 快速连接体验版 · 0.5.62-ssh.1
+
+使用上方的中文 ARM64 调试包，内含离线语音资源。电脑需开启 SSH，手机要能访问电脑。在 Mac 上可以打开「系统设置 → 通用 → 共享 → 远程登录」。
+
+1. 在小镇首页点「添加电脑」→「SSH 直连」。
+2. 粘贴命令，例如 `ssh -p 2222 demo@192.168.1.8`。把示例中的端口、账号和地址换成自己的，App 会自动拆分填写。默认端口 22 可省略 `-p 2222`。
+3. 输入电脑登录密码，或点「私钥」→「从文件导入私钥」选择私钥文件（别选 `.pub` 公钥），再点「连接并找任务」。
+
+下次打开连接面板，在「已保存的电脑」里点「重新连接」。
+
+**不知道电脑地址？** 同一局域网下可以点「局域网发现」。它只查找使用 22 端口的电脑，其他端口请用「SSH 直连」。如果连接成功却没找到任务，请确认登录的是运行 Codex 或 Claude Code 的电脑账号。
+
+SSH 直连无需安装电脑连接器。若已在电脑端 AgentHarbor 打开配对二维码，也可以选「扫码连接电脑」，扫码后在电脑上允许连接。
+
+## 正式版 0.5.62 · 聊天草稿与提醒
 
 - **聊天创建小红书草稿**：告诉管家主题、配图和提醒时间，生成标题与正文并保存，无需重新填写草稿表单。
 - **聊天管理图片和提醒**：支持系统选择一张图片、沿用最近图片，以及调整、取消一次性提醒和查看草稿清单。
@@ -41,17 +57,17 @@
 
 例如：`帮我写一篇介绍深圳咖啡店的小红书笔记，配图，明天晚上八点提醒我。` 生成文案需要可用的管家模型；新图片由用户在系统选择器中选择。
 
-**定时功能为到点通知提醒，最终发布需要在小红书确认。** 暂不支持无人值守发布、多图或周期提醒。完整本地回归 270 项通过、6 项跳过；真实模型、系统选图、通知与小红书交接仍待手机验收。构建和发布状态见 [PR #92](https://github.com/BetaStreetOmnis/agentBridge/pull/92)，顶部下载链接以实际 Release 版本为准。
+**定时功能为到点通知提醒，最终发布需要在小红书确认。** 暂不支持无人值守发布、多图或周期提醒。完整本地回归 270 项通过、6 项跳过；真实模型、系统选图、通知与小红书交接仍待手机验收。构建和发布状态见 [PR #92](https://github.com/BetaStreetOmnis/agentBridge/pull/92)，正式版下载链接指向最新正式发布的 APK。
 
 [完整更新日志](CHANGELOG.md) · [配置与使用说明](docs/qa/note-chat-2026-11-05.md#用户可配置项) · [验证范围与待验收项](docs/qa/note-chat-2026-11-05.md)
 
-## 开始使用
+## 正式版快速上手
 
 需要 Android 7.0+ 手机，以及一台能通过 SSH 连接、已有 Codex 或 Claude Code 会话的 Mac / Linux 电脑。
 
 ### 1. 下载 App
 
-[下载中文 APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge.apk)，或选择 [English APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge-en.apk)。新版包含语音运行库和桌面连接组件，语音模型按需另行下载。
+[下载中文 APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge-zh.apk)，或选择 [English APK](https://github.com/BetaStreetOmnis/agentBridge/releases/latest/download/agentbridge-en.apk)。新版包含语音运行库和桌面连接组件，语音模型按需另行下载。
 
 ### 2. 连接电脑
 
@@ -138,7 +154,7 @@ Java · Android WebView · JSch / SSH · WebSocket · Android Service。
 需要 JDK 17、Android SDK 35、Build Tools 35.0.0；运行测试还需要 Node.js 20+。
 
 ```bash
-git clone https://github.com/otterview-labs/agentBridge.git
+git clone https://github.com/BetaStreetOmnis/agentBridge.git
 cd agentBridge/android
 ./gradlew assembleDebug lintZhDebug lintEnDebug
 ```

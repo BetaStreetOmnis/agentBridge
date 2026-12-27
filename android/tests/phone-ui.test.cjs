@@ -371,16 +371,18 @@ async function openPhone(t, options = {}) {
     if (options.backgroundCalls) {
       // Native runs SSH-bound methods on a worker thread; the page polls.
       window.backgroundCalls = [];
-      let backgroundOperation = null;
+      const operations = new Map();
       const plainOperationState = window.AgentBridge.operationState;
       window.AgentBridge.beginBridgeCall = (method, args) => {
         window.backgroundCalls.push(method);
-        backgroundOperation = { id: `bg-${window.backgroundCalls.length}`, state: 'running',
+        const backgroundOperation = { id: `bg-${window.backgroundCalls.length}`, state: 'running',
           method, args: JSON.parse(args) };
+        operations.set(backgroundOperation.id, backgroundOperation);
         return ok({ operation: backgroundOperation });
       };
       window.AgentBridge.operationState = id => {
-        if (backgroundOperation && id === backgroundOperation.id) {
+        const backgroundOperation = operations.get(id);
+        if (backgroundOperation) {
           const result = JSON.parse(window.AgentBridge[backgroundOperation.method](...backgroundOperation.args));
           return ok({ operation: { ...backgroundOperation, state: 'succeeded', result } });
         }
@@ -516,6 +518,24 @@ test('SSH-bound calls run as native background operations and keep their results
   assert.deepEqual(await page.evaluate(() => window.backgroundCalls), ['discoverTasks', 'discoverTasks']);
 });
 
+test('slow SSH refresh allows opening a task and typing without duplicate requests', async t => {
+  const page = await openPhone(t, { backgroundCalls: true });
+  await page.evaluate(() => {
+    const poll = AgentBridge.operationState;
+    AgentBridge.operationState = id => window.releaseRefresh ? poll(id)
+      : JSON.stringify({ ok: true, data: { operation: { id, state: 'running' } } });
+  });
+  await page.locator('#refreshAll').click({clickCount: 2});
+  assert.equal(await page.locator('#busy').isVisible(), false);
+  assert.equal(await page.evaluate(() => backgroundCalls.length), 2);
+  await page.locator('[data-task-id="1"]').click({timeout: 2000});
+  await page.locator('#replyText').fill('继续输入');
+  await page.evaluate(() => { window.releaseRefresh = true; });
+  await page.locator('#refreshAll[aria-busy]').waitFor({state:'detached'});
+  assert.equal(await page.locator('#replyText').inputValue(), '继续输入');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'replyText');
+});
+
 test('saved SSH credentials are never put back into the edit form', async t => {
   const page = await openPhone(t, { savedCredentials: true });
   const office = page.locator('.office').first();
@@ -621,6 +641,7 @@ test('attention shortcut and employee ordering prioritize pending input', async 
 test('town butler shortcut opens chat without submitting a message', async t => {
   for (const language of ['zh-CN', 'en']) {
     const page = await openPhone(t, { language, modelReady: true });
+    await page.waitForFunction(() => !window.phoneDebug.snapshot().studioLoading);
     const shortcut = page.locator('#openTownButler');
     assert.match(await shortcut.textContent(), language === 'en'
       ? /Chat with the butler.*Check progress and discuss tasks/
@@ -919,8 +940,8 @@ test('call setup shows missing voice services and stores a separate voice key wi
   assert.equal(await page.locator('#voiceApiKey').inputValue(), '');
   assert.match(await page.locator('#voiceServiceState').textContent(), /独立密钥已保存/);
   assert.equal(await page.evaluate(() => document.body.innerText.includes('voice-test-secret')), false);
-  await page.locator('#voiceBackdrop [data-close]').click();
-  await page.locator('#startCall').click();
+  assert.equal(await page.locator('#callBackdrop').isHidden(), true);
+  await page.locator('#resumeVoiceCall').click();
   await page.locator('#callBackdrop').waitFor();
   await page.locator('#callEnd').click();
 });
@@ -2068,6 +2089,7 @@ test('model settings saves and verifies once, and does not send another provider
   await page.waitForFunction(()=>document.getElementById('modelConnectionBadge').dataset.state==='verified');
   assert.equal(await page.evaluate(()=>window.modelSaves.length),1);
   assert.equal(await page.evaluate(()=>window.modelCheckCount),1);
+  assert.ok(await page.locator('#modelContinue').isVisible());
   assert.equal(await page.locator('#modelApiKey').inputValue(),'');
   assert.equal(await page.evaluate(()=>document.body.innerText.includes('test-deepseek-key')),false);
   await page.locator('#modelId').fill('another-model');
@@ -2906,8 +2928,12 @@ test('official billing and key screens keep the selected API and never receive c
       el.getBoundingClientRect().bottom <= document.querySelector('.modelSettingsActions').getBoundingClientRect().top));
     if(process.env.BILLING_SHOTS) await page.screenshot({path:process.env.BILLING_SHOTS+'/'+provider+'.png'});
     await billing.tap();
-    await page.locator('#modelApiKey').fill('fixture-only');
+    await page.evaluate(()=>window.dispatchEvent(new Event('officeResumed')));
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'openProviderKeyPage');
     await page.locator('#openProviderKeyPage').tap();
+    await page.evaluate(()=>window.dispatchEvent(new Event('officeResumed')));
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'modelApiKey');
+    await page.locator('#modelApiKey').fill('fixture-only');
     assert.deepEqual(await page.evaluate(()=>window.pages.splice(0)),[['openModelBillingPage',provider],['openModelKeyPage',provider]]);
     assert.equal(await page.locator('#modelApiKey').inputValue(),'fixture-only');
     assert.equal(await page.locator('#modelProvider').inputValue(),provider);
@@ -2955,7 +2981,7 @@ test('town LAN choice fills the selected address and saved SSH reconnect uses th
   const page=await openPhone(t);
   await page.evaluate(()=>{
     AgentBridge.scanNetwork=prefix=>JSON.stringify({ok:true,data:{hosts:[prefix+'.56']}});
-    AgentBridge.probeMachine=id=>{window.probed=id;return JSON.stringify({ok:true,data:{}});};
+    AgentBridge.beginDiscoverTasks=id=>{window.reconnected=id;return JSON.stringify({ok:true,data:{operation:{id:91}}});};
   });
   await page.locator('#openConnector').tap();
   await page.locator('#quickSshScan').tap();
@@ -2966,5 +2992,51 @@ test('town LAN choice fills the selected address and saved SSH reconnect uses th
   await page.locator('#openConnector').tap();
   await page.locator('#savedSsh summary').tap();
   await page.locator('.savedSshRow').last().getByText('重新连接').tap();
-  await page.waitForFunction(()=>window.probed===2);
+  await page.waitForFunction(()=>window.reconnected===2);
+});
+
+test('voice setup offers official links only for matching services and preserves the draft',async t=>{
+  const page=await openPhone(t,{modelReady:true});
+  await page.evaluate(()=>{
+    window.links=[];
+    AgentBridge.openModelBillingPage=id=>{links.push(id);return JSON.stringify({ok:true});};
+    AgentBridge.openModelKeyPage=AgentBridge.openModelBillingPage;
+  });
+  await page.locator('[data-view=butler]').click();
+  await openButlerActions(page);
+  await page.locator('#openVoiceSettings').click();
+  await page.locator('[data-voice-provider=openai]').click();
+  await page.locator('#voiceBilling').click();
+  await page.evaluate(()=>window.dispatchEvent(new Event('officeResumed')));
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'voiceGetKey');
+  await page.locator('#voiceGetKey').click();
+  await page.evaluate(()=>window.dispatchEvent(new Event('officeResumed')));
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'voiceApiKey');
+  await page.locator('#voiceApiKey').fill('fixture-only');
+  await page.locator('[data-voice-provider=openai]').click();
+  assert.equal(await page.locator('#voiceApiKey').inputValue(),'fixture-only');
+  await page.locator('[data-voice-provider=custom]').click();
+  assert.ok(await page.locator('#voiceBilling').isHidden());
+  assert.ok(await page.locator('#voiceGetKey').isHidden());
+  assert.equal(await page.locator('#voiceApiKey').inputValue(),'');
+  assert.deepEqual(await page.evaluate(()=>links),['openai','openai']);
+});
+
+test('adding an SSH computer starts just one background discovery and leaves town usable',async t=>{
+  const page=await openPhone(t);
+  await page.evaluate(()=>{
+    window.operations=[];
+    AgentBridge.saveMachine=()=>JSON.stringify({ok:true,data:{machine:{id:1}}});
+    AgentBridge.beginDiscoverTasks=id=>{operations.push(id);return JSON.stringify({ok:true,data:{operation:{id:97}}});};
+    AgentBridge.probeMachine=()=>{operations.push('probe');};
+  });
+  await page.locator('#openConnector').click();
+  await page.locator('#quickSshAdd').click();
+  await page.locator('#machineHost').fill('ssh demo@192.168.1.9');
+  await page.locator('#machinePassword').fill('fixture');
+  await page.locator('#saveMachineButton').click();
+  await page.locator('#machineBackdrop').waitFor({state:'hidden',timeout:3000});
+  assert.deepEqual(await page.evaluate(()=>operations),[1]);
+  assert.ok(await page.locator('#busy').isHidden());
+  await page.locator('[data-view=butler]').click();
 });

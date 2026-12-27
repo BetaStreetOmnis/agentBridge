@@ -457,6 +457,7 @@
       </div>
       <footer class="modelSettingsActions">
         <button class="primaryAction wide" type="submit">保存并验证连接</button>
+        <button type="button" class="smallAction hidden" id="modelContinue">去聊天</button>
         <p class="connectionResult modelCheckFeedback" id="modelCheckResult" role="status" aria-live="polite">验证会发送一条短测试消息。</p>
         <div class="modelSecondaryActions"><button type="button" id="saveModelOnly">仅保存</button><button type="button" id="testModelConnection">重新验证已保存配置</button></div>
       </footer>
@@ -492,7 +493,14 @@
           <button type="button" id="installSpeechData" class="secondaryAction hidden">安装或管理系统语音包</button>
         </div>
         <div id="voiceCloudFields" class="voiceCloudFields hidden">
-          <label>语音 API Key<input id="voiceApiKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="填入所选服务的密钥"></label>
+          <div class="modelFieldHeader">
+            <label for="voiceApiKey">语音 API Key</label>
+            <div class="modelConsoleLinks">
+              <button type="button" class="smallAction hidden" id="voiceBilling">官网充值</button>
+              <button type="button" class="smallAction hidden" id="voiceGetKey">获取密钥</button>
+            </div>
+          </div>
+          <input id="voiceApiKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="填入所选服务的密钥">
           <p id="voiceServiceState" class="voiceHint">可单独配置</p>
           <label id="voiceChoiceLabel">播报音色<select id="voiceChoice"><option value="alloy">Alloy</option><option value="coral">Coral</option><option value="echo">Echo</option></select></label>
           <details id="voiceServiceDetails"><summary>服务地址与语音模型</summary><div class="voiceExtraFields">
@@ -512,7 +520,8 @@
         </div></details>
       </div>
       <footer class="voiceSettingsActions">
-        <button type="button" class="primaryAction wide" id="saveVoiceService">保存语音配置</button>
+        <div class="voiceSaveRow"><button type="button" class="primaryAction wide" id="saveVoiceService">保存语音配置</button>
+          <button type="button" class="primaryAction hidden" id="resumeVoiceCall">继续通话</button></div>
         <div class="voiceTestActions"><button type="button" id="ttsPreview">试听声音</button><button type="button" id="voiceAsrTest">测试识别</button><button type="button" id="voiceTestStop" disabled>停止</button></div>
         <p id="voiceTestResult" class="voiceTestResult" role="status" aria-live="polite">测试已保存的配置；识别结果仅显示在这里。</p>
         <small class="voiceDisclosure">云端服务会接收录音或播报文字。试听为 AI 合成声音。</small>

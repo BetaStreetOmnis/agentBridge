@@ -1234,3 +1234,17 @@ html { scrollbar-color: #b2c2ad var(--canvas); scrollbar-width: thin; }
 #machineForm #saveMachineButton { min-height:48px; margin:0; }
 #machineForm .authRow { display:flex; gap:6px; }
 #machineForm .authRow button { flex:1; }
+
+#refreshAll[aria-busy="true"] { background: var(--primary); color: var(--surface); }
+@media (prefers-reduced-motion: no-preference) {
+  #refreshAll[aria-busy="true"] svg { animation: refreshSpin 1s linear infinite; }
+  @keyframes refreshSpin { to { transform: rotate(360deg); } }
+}
+.voiceSaveRow { display:flex; gap:8px; }
+.voiceSaveRow > button { flex:1; min-width:0; }
+#voiceCloudFields .modelFieldHeader { flex-wrap:wrap; margin-bottom:0; }
+#voiceCloudFields .modelConsoleLinks button { min-height:42px; }
+#cloudForm #openProviderBilling, #voiceForm #voiceBilling { background:var(--primary-soft); color:var(--primary); font-weight:700; }
+#voiceForm .providerNext, #cloudForm .providerNext { outline:2px solid var(--primary); outline-offset:2px; }
+.officeTitle .officeCheck.connecting { display:block; color:var(--primary); }
+.officeTitle .officeCheck.failed { overflow-wrap:anywhere; }

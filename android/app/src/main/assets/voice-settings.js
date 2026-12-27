@@ -16,7 +16,15 @@ window.VoiceSettings = (() => {
   const payload = () => ({ provider, baseUrl: $('voiceBaseUrl').value.trim(), asrModel: $('voiceAsrModel').value.trim(), ttsModel: $('voiceTtsModel').value.trim(), voice: provider === 'openai' ? $('voiceChoice').value : $('voiceCustomVoice').value.trim(), apiKey: $('voiceApiKey').value.trim() });
   const dirty = () => JSON.stringify(payload()) !== saved;
   function feedback(message, error = false) { $('voiceTestResult').textContent = message; $('voiceTestResult').classList.toggle('error', error); }
+  function officialProvider() {
+    return ['openai', 'bailian'].includes(provider) && $('voiceBaseUrl').value.trim() === defaults[provider].baseUrl ? provider : '';
+  }
   function controls() {
+    const official = officialProvider();
+    $('voiceBilling').classList.toggle('hidden', official !== 'openai' || typeof AgentBridge.openModelBillingPage !== 'function');
+    $('voiceGetKey').classList.toggle('hidden', !official || typeof AgentBridge.openModelKeyPage !== 'function');
+    $('resumeVoiceCall').disabled = busy || dirty() || !status.ready ||
+      ((status.provider === 'doubao' || status.recognitionAvailable === false) && !status.cloudAvailable);
     $('installSpeechData').classList.toggle('hidden', typeof AgentBridge.installSpeechData !== 'function' || !(local(provider) || provider === 'doubao'));
     $('installSpeechData').disabled = busy;
     $('ttsPreview').disabled = dirty() || busy || status.ready === false;
@@ -132,12 +140,17 @@ window.VoiceSettings = (() => {
       const overseas = document.querySelector('[data-voice-region="overseas"]');
       overseas.parentElement.insertBefore(overseas, document.querySelector('[data-voice-region="domestic"]'));
     }
-    document.querySelectorAll('#voiceProviderChoices button').forEach(button => button.addEventListener('click', () => select(button.dataset.voiceProvider)));
+    document.querySelectorAll('#voiceProviderChoices button').forEach(button => button.addEventListener('click', () => {
+      const next = button.dataset.voiceProvider;
+      if (next !== provider) select(next);
+      const target = local(next) ? $('offlineVoiceModel') : $('voiceApiKey');
+      if (!target.classList.contains('hidden')) target.scrollIntoView({block:'nearest'});
+    }));
     document.querySelectorAll('#voiceCloudFields input, #voiceCloudFields select').forEach(input => input.addEventListener('input', () => {
       // A changed destination must never silently reuse the previous destination's secret.
       if (input.id === 'voiceBaseUrl') $('voiceApiKey').placeholder = t('更换地址后需重新填写密钥');
       controls();
     }));
   }
-  return { mount, refresh, payload, dirty, feedback, testing, offlineModel };
+  return { mount, refresh, officialProvider, payload, dirty, feedback, testing, offlineModel };
 })();

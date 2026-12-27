@@ -90,6 +90,7 @@ android {
   buildTypes {
     debug {
       applicationIdSuffix '.debug'
+      versionNameSuffix '-flow.1'
       buildConfigField 'boolean', 'CONNECTOR_MONITOR_AB', connectorMonitorAB == 'none' ? 'false' : 'true'
       buildConfigField 'boolean', 'CONNECTOR_MONITOR_OFF', connectorMonitorAB == 'off' ? 'true' : 'false'
     }

@@ -1126,6 +1126,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onResume() {
     super.onResume();
+    if (webView != null) webView.evaluateJavascript("window.dispatchEvent(new Event('officeResumed'))", null);
     if (returningFromSpeechSettings) {
       returningFromSpeechSettings = false;
       bindSpeechEngine();

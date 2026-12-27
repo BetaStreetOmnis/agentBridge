@@ -550,7 +550,11 @@
 
   function closeSheet(id) {
     if (state.sending || !$('busy').classList.contains('hidden')) return false;
-    if (id === 'voiceBackdrop') stopVoiceSettingsTest(false);
+    if (id === 'voiceBackdrop' || id === 'cloudBackdrop') providerReturn = null;
+    if (id === 'voiceBackdrop') {
+      stopVoiceSettingsTest(false);
+      $('voiceApiKey').value = '';
+    }
     $(id).classList.add('hidden');
     if (id === 'machineBackdrop') {
       clearImportedKey();
@@ -647,7 +651,7 @@
       return callInBackground(method, busyText, args);
     }
     return new Promise((resolve) => {
-      showBusy(busyText);
+      if (busyText !== null) showBusy(busyText);
       setTimeout(() => {
         let parsed;
         try {
@@ -657,7 +661,7 @@
           console.error('bridge call failed: ' + method + ': ' + (error && error.message ? error.message : String(error)));
           parsed = { ok: false, error: error && error.message ? error.message : String(error) };
         }
-        hideBusy();
+        if (busyText !== null) hideBusy();
         if (!parsed.ok) toast(parsed.error || t("操作失败"));
         resolve(parsed);
       }, 40);
@@ -665,7 +669,7 @@
   }
 
   async function callInBackground(method, busyText, args) {
-    showBusy(busyText);
+    if (busyText) showBusy(busyText);
     let parsed;
     let operationId = null;
     try {
@@ -690,14 +694,14 @@
         try { AgentBridge.clearOperation(operationId); } catch (error) { /* already cleared */ }
       }
     }
-    hideBusy();
-    if (!parsed.ok) toast(parsed.error || t("操作失败"));
+    if (busyText) hideBusy();
+    if (busyText && !parsed.ok) toast(parsed.error || t("操作失败"));
     return parsed;
   }
 
-  async function loadState() {
+  async function loadState(quiet = false) {
     console.log('loading state');
-    const result = await call('state', t("读取本机数据…"));
+    const result = await call('state', quiet ? null : t("读取本机数据…"));
     console.log('state result: ok=' + Boolean(result.ok)
       + ' machines=' + (result.data && result.data.machines ? result.data.machines.length : 0)
       + ' tasks=' + (result.data && result.data.tasks ? result.data.tasks.length : 0));
@@ -717,24 +721,40 @@
       $('openConnector').click();
       return;
     }
+    const button = $('refreshAll');
+    if (button.hasAttribute('aria-busy')) return;
+    button.setAttribute('aria-busy', 'true');
+    const pending = state.machines.slice();
+    const total = pending.length;
     let failed = 0;
-    const total = state.machines.length;
-    for (const machine of state.machines) {
-      const result = await call('discoverTasks', `${t("正在探查 ")}${machine.name}…`, machine.id);
-      if (!result.ok) failed += 1;
+    const native = typeof AgentBridge.beginBridgeCall === 'function';
+    async function refreshNext() {
+      while (pending.length) {
+        const machine = pending.shift();
+        const result = native
+          ? await callInBackground('discoverTasks', null, [machine.id])
+          : await call('discoverTasks', `${t("正在探查 ")}${machine.name}…`, machine.id);
+        if (!result.ok) failed++;
+      }
     }
-    if (!await loadState()) return;
-    await loadStudio();
-    toast(failed === total ? t("刷新失败，保留上次记录")
-      : failed ? `${t("已刷新 ")}${total - failed}/${total}${t(" 台，其余保留上次记录")}`
-        : t("任务已刷新"));
+    try {
+      // Keep slow SSH hosts off the interaction path and bound simultaneous connections.
+      await Promise.all(Array.from({ length: native ? Math.min(2, total) : 1 }, refreshNext));
+      if (!await loadState(native)) return;
+      await loadStudio(native);
+      toast(failed === total ? t("刷新失败，保留上次记录")
+        : failed ? `${t("已刷新 ")}${total - failed}/${total}${t(" 台，其余保留上次记录")}`
+          : t("任务已刷新"));
+    } finally {
+      button.removeAttribute('aria-busy');
+    }
   }
 
-  async function loadStudio() {
+  async function loadStudio(quiet = false) {
     if (state.studioLoading) return;
     state.studioLoading = true;
     try {
-      const result = await call('studioOverview', t("读取管家与今日记录…"));
+      const result = await call('studioOverview', quiet ? null : t("读取管家与今日记录…"));
       if (result.ok) {
         state.studio = result.data;
         render();
@@ -832,9 +852,14 @@
       }
       // A connection retry edits the saved office instead of creating duplicates.
       $('machineId').value = saved.data.machine.id;
-      await loadState();
-      const probe = await call('probeMachine', t('正在连接 ') + saved.data.machine.name + '…', saved.data.machine.id);
-      await loadState();
+      // Discovery already authenticates and probes the SSH session.
+      if (isNew && typeof AgentBridge.beginDiscoverTasks === 'function') {
+        if (!await loadState(true)) return;
+        if (closeSheet('machineBackdrop')) connectOffice(saved.data.machine.id);
+        return;
+      }
+      const probe = await call('probeMachine', t('正在连接 ') + saved.data.machine.name, saved.data.machine.id);
+      await loadState(true);
       if (!probe.ok) {
         $('machineSetupHint').textContent = t('办公室已保存，连接失败：') + (probe.error || t('操作失败'));
         $('machineSetupHint').classList.add('error');
@@ -845,8 +870,7 @@
       $('machineKey').value = '';
       $('machineOpenCodePassword').value = '';
       closeSheet('machineBackdrop');
-      if (isNew) discoverMachine(saved.data.machine.id);
-      else toast(saved.data.machine.name + t(' 已上线'));
+      toast(saved.data.machine.name + t(' 已上线'));
     } finally {
       state.machineSaving = false;
       $('saveMachineButton').disabled = false;
@@ -856,6 +880,13 @@
   async function probeMachine(id) {
     await call('probeMachine', t("正在测试 SSH 连接…"), id);
     await loadState();
+  }
+
+  function connectOffice(id) {
+    state.sceneMachineId = id;
+    selectView('offices');
+    discoverMachine(id);
+    document.querySelector(`.office[data-machine-id="${Number(id)}"]`)?.scrollIntoView({block:'nearest'});
   }
 
   function discoverMachine(id) {
@@ -883,7 +914,7 @@
     });
     renderOffices();
     renderBackgroundState();
-    toast(t("发现员工已提交后台，完成后会通知你"));
+    toast(t("正在后台找任务，可以继续操作。"));
     void pollBackgroundDiscover(id, operation);
   }
 
@@ -915,6 +946,7 @@
     } catch (error) {
       const entry = state.backgroundDiscovers.get(machineId);
       const machineName = entry ? entry.machineName : `${t("机器 ")}${machineId}`;
+      await loadStateQuiet();
       finishBackgroundDiscover(machineId, false, `${machineName}${t(" 发现失败：")}${error.message || String(error)}`);
     }
   }
@@ -1878,9 +1910,10 @@
       edit.appendChild(element('small', '', [machine.username, machine.host].filter(Boolean).join('@') + (machine.port && machine.port !== 22 ? ':' + machine.port : '')));
       row.append(edit, actionButton(t('重新连接'), async () => {
         if (!closeSheet('connectorBackdrop')) return;
+        if (typeof AgentBridge.beginDiscoverTasks === 'function') return connectOffice(machine.id);
         const result = await call('probeMachine', t('正在测试 SSH 连接…'), machine.id);
-        await loadState();
-        if (result.ok) discoverMachine(machine.id);
+        await loadState(true);
+        if (result.ok) toast(machine.name + t(' 已上线'));
         else openMachineSheet(state.machines.find(m => m.id === machine.id) || machine);
       }));
       return row;
@@ -1981,6 +2014,16 @@
       }
       actions.appendChild(actionButton(t("测试"), () => probeMachine(machine.id), 'advancedAction'));
       const discovering = state.backgroundDiscovers.has(machine.id);
+      if (discovering) {
+        const progress = title.querySelector('.officeCheck');
+        progress.classList.remove('failed');
+        progress.classList.add('connecting');
+        progress.textContent = t('正在连接并查找任务…');
+      }
+      else if (machine.lastStatus === 'offline' && machine.lastError) {
+        title.querySelector('.officeCheck').textContent = machine.lastError;
+        actions.appendChild(actionButton(t('修改连接'), () => editMachine(machine.id)));
+      }
       actions.appendChild(actionButton(discovering ? t("发现中") : t("找任务"), discovering ? () => toast(t("这间办公室正在发现员工")) : () => discoverMachine(machine.id), 'dark'));
       actions.appendChild(actionButton(isCollapsed(machine.id) ? t("展开") : t("收起"), () => toggleSprites(machine.id), 'spriteToggle advancedAction'));
       if (deletedTasks.length) {
@@ -2014,7 +2057,12 @@
       } else {
         const employees = element('div', 'employees');
         if (!tasks.length) {
-          employees.appendChild(element('div', 'officeEmpty', t("这间办公室还没有发现员工，点击“找任务”试试。")));
+          if (!discovering) {
+            const hint = machine.lastStatus === 'online'
+              ? '没有找到任务。请用当前 SSH 账号在电脑上打开 Codex 或 Claude Code 会话，再点「找任务」。'
+              : '检查电脑地址和 SSH 账号后，点「找任务」重试。';
+            employees.appendChild(element('div', 'officeEmpty', t(hint)));
+          }
         } else {
           for (let index = 0; index < tasks.length; index += 2) {
             const floor = element('div', 'gameFloor');
@@ -2612,7 +2660,15 @@
     $('cloudState').classList.toggle('connected', Boolean(model.verifiedAt) && !state.modelCheckError);
   }
 
-  function openCloudSheet() {
+  function openCloudSheet(forCall = false) {
+    $('modelContinue').classList.add('hidden');
+    $('modelContinue').textContent = t(forCall === true ? '继续通话' : '去聊天');
+    $('modelContinue').onclick = () => {
+      if (!closeSheet('cloudBackdrop')) return;
+      selectView('butler');
+      if (forCall === true) startCallMode();
+      else $('piInput').focus();
+    };
     state.newModelProfile = false;
     ModelLibrary.render();
     const modelSettings = state.studio && state.studio.modelSettings ? state.studio.modelSettings : {};
@@ -2702,6 +2758,7 @@
       || ModelProviders.defaultProfileName($('modelProvider').value, baseUrl, modelId)
       || modelId;
     const reasoningEffort = $('modelReasoningEffort').value || 'auto';
+    $('modelContinue').classList.add('hidden');
     state.modelSaving = true;
     setModelFormBusy(true);
     let saved = false;
@@ -2737,17 +2794,45 @@
     else if (saved) toast(t('配置已保存，请验证连接'));
   }
 
-  function openProviderPage(billing) {
-    const providerKey = $('modelProvider').value;
-    if (!providerKey || providerKey === 'custom' || providerKey !== ModelProviders.detect($('modelBaseUrl').value)) return;
+  let providerReturn = null;
+  $('voiceBilling').onclick = () => openProviderPage(true, true);
+  $('voiceGetKey').onclick = () => openProviderPage(false, true);
+  $('cloudForm').addEventListener('input', () => $('modelContinue').classList.add('hidden'));
+  function officialProvider(voice) {
+    if (voice) return VoiceSettings.officialProvider();
+    const selected = $('modelProvider').value;
+    return selected !== 'custom' && selected === ModelProviders.detect($('modelBaseUrl').value) ? selected : '';
+  }
+  function openProviderPage(billing, voice = false) {
+    const providerKey = officialProvider(voice);
+    if (!providerKey) return;
+    providerReturn = null;
     try {
       const result = JSON.parse(billing ? AgentBridge.openModelBillingPage(providerKey)
         : AgentBridge.openModelKeyPage(providerKey));
       if (!result.ok) throw Error();
+      providerReturn = { providerKey, voice, billing };
     } catch (error) {
       toast(t('无法打开系统浏览器'));
     }
   }
+
+  window.addEventListener('officeResumed', () => {
+    if (!providerReturn) return;
+    const {providerKey, voice, billing} = providerReturn;
+    providerReturn = null;
+    if ($(voice ? 'voiceBackdrop' : 'cloudBackdrop').classList.contains('hidden') ||
+        officialProvider(voice) !== providerKey) return;
+    const input = $(voice ? 'voiceApiKey' : 'modelApiKey');
+    const next = billing && !input.value ? $(voice ? 'voiceGetKey' : 'openProviderKeyPage') : input;
+    $(voice ? 'voiceServiceState' : 'modelKeyHint').textContent = t(next !== input
+      ? '如已充值，点「获取密钥」并用同一账号创建 Key。'
+      : '粘贴 API Key 后，点下方按钮保存。');
+    next.focus({preventScroll:true});
+    input.parentElement.querySelector('.modelFieldHeader').scrollIntoView({block:'start'});
+    next.classList.add('providerNext');
+    setTimeout(() => next.classList.remove('providerNext'), 4000);
+  });
 
   async function fetchStudioModels() {
     if (state.modelChecking || state.modelFetching || state.modelSaving || state.sending) return;
@@ -2838,6 +2923,7 @@
   async function checkModelConnection() {
     if (state.modelChecking || state.modelSaving || state.sending) return;
     if (!state.studio?.model?.ready) { openCloudSheet(); return; }
+    $('modelContinue').classList.add('hidden');
     state.modelChecking = true;
     state.modelCheckError = '';
     setModelFormBusy(true);
@@ -2865,6 +2951,7 @@
       ModelProviders.sync(state.studio.modelSettings, state.studio.model);
       $('modelCheckResult').textContent = t("连接正常，可以发消息了。");
       $('modelCheckResult').scrollIntoView({ block: 'nearest' });
+      $('modelContinue').classList.remove('hidden');
       toast(t("连接正常，可以聊天了"));
     } catch (error) {
       state.modelCheckError = error.message || t("验证失败，请检查配置");
@@ -2906,7 +2993,7 @@
     }
     if (!state.studio?.model?.ready) {
       toast(t("先配置管家模型，再开始通话"));
-      openCloudSheet();
+      openCloudSheet(true);
       return;
     }
     try {
@@ -2914,8 +3001,8 @@
       if (voice.ok && ((voice.data.provider === 'doubao' || voice.data.recognitionAvailable === false) && !voice.data.cloudAvailable
           || !voice.data.ready || !voice.data.provider && state.voicePreferCloud && !voice.data.cloudAvailable)) {
         toast(t("先在语音设置中准备好识别和播报，再开始通话"));
-        openVoiceSettings();
-        $('voiceServiceDetails').open = true;
+        openVoiceSettings(true);
+        VoiceSettings.feedback(t('先准备好语音输入和播报，保存后点「继续通话」。'));
         return;
       }
     } catch (error) { /* Older native builds report capabilities during capture. */ }
@@ -4000,7 +4087,11 @@
     }
   }
 
-  function openVoiceSettings() {
+  $('resumeVoiceCall').onclick = () => {
+    if (closeSheet('voiceBackdrop')) startCallMode();
+  };
+  function openVoiceSettings(forCall = false) {
+    $('resumeVoiceCall').classList.toggle('hidden', forCall !== true);
     $('voiceApiKey').value = '';
     $('voiceSpeakReplySetting').checked = state.voiceSpeakReply;
     $('voicePreferCloudSetting').checked = state.voicePreferCloud;

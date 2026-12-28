@@ -105,6 +105,9 @@
   $('openJobsFromSettings').addEventListener('click', () => {
     if (closeSheet('appearanceBackdrop')) showBackgroundJobs();
   });
+  $('voiceFromSettings').onclick = () => {
+    if (closeSheet('appearanceBackdrop')) openVoiceSettings();
+  };
   $('openConnectorFromSettings').addEventListener('click', () => {
     if (closeSheet('appearanceBackdrop')) $('openConnector').click();
   });
@@ -325,6 +328,10 @@
   $('callMute').addEventListener('click', toggleCallMute);
   $('callSpeaker').addEventListener('click', toggleCallSpeaker);
   $('callEnd').addEventListener('click', endCallMode);
+  $('callFixVoice').onclick = () => {
+    endCallMode();
+    openVoiceSettings(true);
+  };
   $('callRetry').addEventListener('click', retryCallListening);
   $('callQuickAction')?.addEventListener('click', () => {
     if (state.callStatus === 'listening') finishCallListening();
@@ -770,12 +777,16 @@
 
   async function runScan() {
     const prefix = $('scanPrefix').value.trim() || state.networkHint;
-    const result = await call('scanNetwork', t("正在扫描局域网端口…"), prefix);
     const container = $('scanResult');
+    container.textContent = t('正在自动发现电脑…');
+    const result = await call('scanNetwork', t("正在扫描局域网端口…"), prefix);
     container.textContent = '';
-    if (!result.ok) return;
+    if (!result.ok) {
+      container.textContent = result.error || t('未发现电脑。请检查 Wi-Fi 和 SSH，或直接在下方填写地址。');
+      return;
+    }
     if (!result.data.hosts.length) {
-      container.appendChild(element('div', 'scanHost', t("这个网段暂未发现 22 端口开放设备")));
+      container.appendChild(element('div', 'scanHost', t("未发现电脑。请检查 Wi-Fi 和 SSH，或直接在下方填写地址。")));
       return;
     }
     result.data.hosts.forEach((host) => {
@@ -1938,7 +1949,7 @@
     $('attentionCount').disabled = attention === 0;
     $('todoTabLabel').textContent = attention ? `${t("待输入 · ")}${attention}` : t("待输入");
     const rooms = state.machines.length + Number(desktopTown.paired());
-    $('networkLine').textContent = !rooms ? t("扫码连接桌面客户端，无需填写 SSH。")
+    $('networkLine').textContent = !rooms ? t("点「添加电脑」自动发现或手动连接 SSH。")
       : document.documentElement.lang.startsWith('en')
         ? rooms + (rooms === 1 ? ' office' : ' offices') : rooms + ' 间办公室';
     // Switching tabs calls render() again. Avoid rebuilding hidden employee
@@ -1966,7 +1977,7 @@
       welcomeAvatar.setAttribute('aria-hidden', 'true');
       welcomeAvatar.appendChild(employeeSprite('pi', 2));
       empty.append(welcomeAvatar, element('h3', '', t("把电脑里的助手带在身边")),
-        element('p', '', t("点「添加电脑」，扫码连接或直接使用 SSH。")));
+        element('p', '', t("点「添加电脑」自动发现或手动连接 SSH。")));
       container.appendChild(empty);
       return;
     }
@@ -2514,9 +2525,9 @@
         ? t("可以问问任务做到哪了。")
         : typeof AgentBridge.beginPhoneCommand === 'function'
           ? (document.documentElement.lang.startsWith('en') ? 'Try “open Chrome and search for weather”. Phone actions need no model; regular chat needs a configured model.' : '可直接说“打开某个 App 搜索内容”，手机操作无需模型；普通聊天可单独配置手机模型。')
-          : t("扫码后使用电脑助手，也可单独配置手机模型。")));
+          : t("连接电脑查看任务，或配置手机模型与管家聊天。")));
       if (!model.ready) {
-        welcome.appendChild(actionButton(t('扫码连接电脑'), () => $('openConnector').click(), 'chatSetupAction'));
+        welcome.appendChild(actionButton(t('添加电脑'), () => $('openConnector').click(), 'chatSetupAction'));
         const setup = actionButton(t('手机独立模型（可选）'), () => $('openCloudFromButler').click(), 'chatSetupAction');
         welcome.appendChild(setup);
       } else {
@@ -3013,7 +3024,8 @@
       parsed = { ok: false };
     }
     if (!parsed.ok) {
-      toast(parsed.error || t("通话音频启动失败"));
+      openVoiceSettings(true);
+      VoiceSettings.feedback(parsed.error || t("通话音频启动失败"), true);
       return;
     }
     state.callMode = true;
@@ -3156,6 +3168,7 @@
     transcriptEl.textContent = state.callTranscript || t("说话后会自动发给管家。");
     transcriptEl.scrollTop = transcriptEl.scrollHeight;
     $('callRetry').classList.toggle('hidden', state.callStatus !== 'error');
+    $('callFixVoice').classList.toggle('hidden', state.callStatus !== 'error' || state.sending);
     $('callRetry').disabled = state.sending;
     const quickAction = $('callQuickAction');
     if (quickAction) {
@@ -3194,7 +3207,7 @@
       if (parsed.ok) {
         state.voiceRecording = true;
       } else {
-        state.callTranscript = parsed.error || t("麦克风启动失败，可点“取消静音”重试。");
+        state.callTranscript = parsed.error || t("麦克风启动失败，请检查权限或点「重新聆听」。");
         setCallStatus('error');
       }
     }, delay);
@@ -3862,7 +3875,7 @@
       if (event.type === 'final' || event.type === 'error' || event.type === 'stopped'
         || event.type === 'permission-denied') state.voiceRecording = false;
       updateVoiceUi(event.type, event.text);
-      if (event.type === 'error' || event.type === 'speak-error') {
+      if (event.type === 'speak-error' || (event.type === 'error' && (!state.callMode || callErrorCount === 2))) {
         if (event.text) {
           state.chatNotices = [...state.chatNotices.slice(-2), event.text];
           renderPiDetail();
@@ -3879,7 +3892,7 @@
           if (callErrorCount > 0 || state.callTranscript === t("正在准备麦克风和语音识别，准备好后再说话。")) {
             state.callTranscript = t("通话已接通。你说话，管家回复后会继续聆听。");
           }
-          callErrorCount = 0;
+          // Opening the mic does not mean the recognizer succeeded.
           setCallStatus('listening');
         }
         if (event.type === 'cloud-processing' || event.type === 'processing') {
@@ -3895,10 +3908,11 @@
           setCallStatus('error');
           callListenToken += 1;
         }
-        if (event.type === 'final') callErrorCount = 0;
+        if (event.type === 'final' && event.text?.trim()) callErrorCount = 0;
         if (event.type === 'permission-denied') {
           endCallMode();
-          toast(event.text || t("需要麦克风权限才能通话"));
+          openVoiceSettings(true);
+          VoiceSettings.feedback(event.text || t("需要麦克风权限才能通话"), true);
           return;
         }
         if (event.type === 'error') {
@@ -3917,7 +3931,7 @@
           setCallStatus('error');
           scheduleCallListening(1000 * callErrorCount);
         }
-        if (event.type === 'stopped' && !state.sending) {
+        if (event.type === 'stopped' && !state.sending && !state.callMuted && state.callStatus !== 'error') {
           setCallStatus('connecting');
           scheduleCallListening(500);
         }
@@ -4102,6 +4116,7 @@
     refreshTtsEngineStatus();
     VoiceSettings.feedback(t("测试已保存的配置；识别结果仅显示在这里。"));
     openSheet('voiceBackdrop');
+    document.querySelector('.voiceFormScroll').scrollTop = 0;
     VoiceSettings.offlineModel();
   }
 
@@ -4222,7 +4237,7 @@
         element('p', '', t("点击顶部刷新，检查最新会话状态。")));
       const actions = element('div', 'todoEmptyActions');
       actions.appendChild(actionButton(t("刷新记录"), () => void refreshAll(), 'smallAction dark'));
-      actions.appendChild(actionButton(state.machines.length ? t("查看办公室") : t("扫码连接电脑"),
+      actions.appendChild(actionButton(state.machines.length ? t("查看办公室") : t("添加电脑"),
         () => state.machines.length ? selectView('offices') : $('openConnector').click(), 'smallAction'));
       empty.appendChild(actions);
       container.appendChild(empty);

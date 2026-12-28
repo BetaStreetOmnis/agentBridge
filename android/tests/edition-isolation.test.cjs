@@ -210,5 +210,5 @@ test('core edition WebView hides phone actions dialog and trigger and routes all
   assert.equal(await page.locator('#phoneActionsDialog').count(), 0, 'core edition must remove phone actions dialog');
   const welcomeText = await page.locator('#piMessages').innerText();
   assert.ok(!welcomeText.includes('手机操作'), 'core welcome text must not advertise phone actions');
-  assert.ok(welcomeText.includes('扫码后使用电脑助手'), 'core welcome text should guide computer connection or phone model');
+  assert.ok(welcomeText.includes('连接电脑查看任务'), 'core welcome text should guide computer connection or phone model');
 });

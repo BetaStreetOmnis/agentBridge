@@ -25,7 +25,8 @@ window.VoiceSettings = (() => {
     $('voiceGetKey').classList.toggle('hidden', !official || typeof AgentBridge.openModelKeyPage !== 'function');
     $('resumeVoiceCall').disabled = busy || dirty() || !status.ready ||
       ((status.provider === 'doubao' || status.recognitionAvailable === false) && !status.cloudAvailable);
-    $('installSpeechData').classList.toggle('hidden', typeof AgentBridge.installSpeechData !== 'function' || !(local(provider) || provider === 'doubao'));
+    $('installSpeechData').classList.toggle('hidden', typeof AgentBridge.installSpeechData !== 'function');
+    $('enableOfflineVoice').disabled = busy;
     $('installSpeechData').disabled = busy;
     $('ttsPreview').disabled = dirty() || busy || status.ready === false;
     $('voiceAsrTest').disabled = dirty() || (!status.cloudAvailable && (status.provider === 'doubao' || status.recognitionAvailable === false)) || (busy && $('voiceAsrTest').textContent !== t('结束录音'));
@@ -43,7 +44,7 @@ window.VoiceSettings = (() => {
   }
   function offlineModel(start = false) {
     clearTimeout(downloadPoll);
-    const show = provider === 'sherpa' && status.offlineAvailable === true;
+    const show = status.offlineAvailable === true;
     $('offlineVoiceModel').classList.toggle('hidden', !show);
     if (!show) return;
     const button = $('downloadOfflineVoice'), bar = $('offlineVoiceProgress');
@@ -57,6 +58,8 @@ window.VoiceSettings = (() => {
     const failed = model.state === 'error' || model.state === 'storage';
     const megabytes = Math.round(model.totalBytes / 1000000);
     const percent = active ? Math.min(100, Math.floor((model.downloadedBytes || 0) * 100 / model.totalBytes)) : 0;
+    $('enableOfflineVoice').classList.toggle('hidden', !ready || status.provider === 'sherpa');
+    $('enableOfflineVoice').disabled = busy;
     button.classList.toggle('hidden', ready);
     button.disabled = active || busy;
     button.textContent = model.bundled ? t(active ? '安装中…' : failed ? '重新安装' : '安装内置模型') : t(active ? '下载中…' : failed ? '重试下载' : '下载离线模型');
@@ -106,6 +109,7 @@ window.VoiceSettings = (() => {
     offlineModel();
   }
   function renderInputStatus() {
+    $('voicePermission').classList.toggle('hidden', status.microphoneGranted !== false || typeof AgentBridge.openVoicePermissions !== 'function');
     const cloud = !local(status.provider);
     $('voiceInputStatus').textContent = `${cloud ? status.cloudAvailable ? t('云端已配置 · 待测试') : t('云端尚未配置') : status.recognitionAvailable ? t('本机识别可用') : t('本机识别尚未就绪')} · ${status.microphoneGranted ? t('麦克风已授权') : t('录音时需授权')}`;
   }
@@ -120,6 +124,14 @@ window.VoiceSettings = (() => {
   }
   function testing(value) { busy = value; controls(); }
   function mount() {
+    $('voicePermission').onclick = () => AgentBridge.openVoicePermissions();
+    window.addEventListener('officeResumed', () => {
+      if ($('voiceBackdrop').classList.contains('hidden')) return;
+      const current = JSON.parse(AgentBridge.getTtsStatus());
+      if (!current.ok) return;
+      status.microphoneGranted = current.data.microphoneGranted;
+      renderInputStatus();
+    });
     $('installSpeechData').addEventListener('click', () => {
       AgentBridge.installSpeechData();
       feedback(t('在系统中安装对应语言的语音包，返回后请试听。'));
@@ -135,6 +147,11 @@ window.VoiceSettings = (() => {
       }
       controls();
     });
+    $('enableOfflineVoice').onclick = () => {
+      if (busy || (dirty() && provider !== 'sherpa' && !window.confirm(t('切换到离线识别会放弃未保存的语音设置，继续吗？')))) return;
+      select('sherpa');
+      $('saveVoiceService').click();
+    };
     $('downloadOfflineVoice').addEventListener('click', () => offlineModel(true));
     if (window.OfficeI18n.language === 'en') {
       const overseas = document.querySelector('[data-voice-region="overseas"]');

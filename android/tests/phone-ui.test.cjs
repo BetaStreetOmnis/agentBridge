@@ -1032,6 +1032,8 @@ test('call mode keeps listening after a recognizer error and shows live partials
   await page.evaluate(() => window.phoneVoice.update({ type: 'cloud-recording' }));
   assert.match(await page.locator('#callStatus').textContent(), /聆听/);
   assert.doesNotMatch(await page.locator('#callTranscript').textContent(), /没有听到内容/);
+  // Only a recognized utterance resets the consecutive error budget.
+  await page.evaluate(() => window.phoneVoice.update({type:'final',text:'已恢复',autoSend:false}));
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const starts = await page.evaluate(() => window.voiceCalls.filter(call => call[0] === 'start').length);
     await page.evaluate(() => window.phoneVoice.update({ type: 'error', text: '临时断线' }));
@@ -1060,13 +1062,19 @@ test('call mode stops retrying after repeated recognizer errors', async t => {
   await page.locator('#startCall').click();
   await page.locator('#callBackdrop').waitFor();
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    await page.evaluate(() => window.phoneVoice.update({ type: 'error', text: 'ASR 连接失败' }));
+    await page.evaluate(() => {
+      window.phoneVoice.update({type:'recording'});
+      window.phoneVoice.update({type:'processing'});
+      window.phoneVoice.update({type:'error',text:'ASR 连接失败'});
+    });
   }
   await page.waitForFunction(() => document.getElementById('callTranscript').textContent.includes('连续失败 3 次'));
   const starts = await page.evaluate(() => window.voiceCalls.filter(call => call[0] === 'start').length);
   await new Promise(resolve => setTimeout(resolve, 1500));
   assert.equal(await page.evaluate(() => window.voiceCalls.filter(call => call[0] === 'start').length), starts);
-  await page.locator('#callEnd').click();
+  await page.locator('#callFixVoice').click();
+  await page.locator('#voiceBackdrop').waitFor();
+  assert.ok(await page.locator('#callBackdrop').isHidden());
 });
 
 test('native recognition cancels a queued listen before it can interrupt processing', async t => {
@@ -2375,7 +2383,7 @@ test('empty pending queue gives an honest refresh route and a QR connection rout
   assert.match(await page.locator('.todoEmpty').innerText(),/暂无待输入记录/);
   assert.doesNotMatch(await page.locator('.todoEmpty').innerText(),/全部完成|全部处理完/);
   assert.equal(await page.locator('.todoEmptyActions button').count(),2);
-  await page.locator('.todoEmptyActions').getByRole('button',{name:'扫码连接电脑',exact:true}).click();
+  await page.locator('.todoEmptyActions').getByRole('button',{name:'添加电脑',exact:true}).click();
   assert.equal(await page.locator('#connectorBackdrop').isVisible(),true);
   assert.equal(await page.locator('#machineBackdrop').isVisible(),false);
   assert.equal(await page.evaluate(()=>window.sendCount),0);
@@ -3039,4 +3047,24 @@ test('adding an SSH computer starts just one background discovery and leaves tow
   assert.deepEqual(await page.evaluate(()=>operations),[1]);
   assert.ok(await page.locator('#busy').isHidden());
   await page.locator('[data-view=butler]').click();
+});
+
+test('settings exposes both voice packages before choosing a provider and activates offline recognition', async t => {
+  const page=await openPhone(t,{voiceUnavailable:true,offlineVoiceAvailable:true,offlineVoiceInstalled:false,voicePlaybackAvailable:true});
+  await page.setViewportSize({width:360,height:740});
+  await page.evaluate(()=>{AgentBridge.installSpeechData=()=>{window.openedSpeech=true;};});
+  await page.locator('#openAppearance').click();
+  await page.locator('#voiceFromSettings').click();
+  for(const id of ['downloadOfflineVoice','installSpeechData']) {
+    const box=await page.locator('#'+id).boundingBox();
+    assert.ok(box && box.y>=0 && box.y+box.height<=740);
+  }
+  if(process.env.SSH_SHOTS) await page.screenshot({path:process.env.SSH_SHOTS+'/voice-entry.png'});
+  await page.locator('#installSpeechData').click();
+  assert.ok(await page.evaluate(()=>window.openedSpeech));
+  await page.locator('#downloadOfflineVoice').click();
+  await page.evaluate(()=>window.offlineFixtureState='ready');
+  await page.locator('#enableOfflineVoice').click({timeout:3000});
+  assert.match(await page.locator('#voiceActiveProvider').innerText(),/本机离线识别/);
+  assert.ok(await page.locator('#voiceAsrTest').isEnabled());
 });

@@ -144,6 +144,22 @@ class PhoneBridge {
   }
 
   @JavascriptInterface
+  public void openVoicePermissions() {
+    MainActivity activity = controller.activity;
+    activity.runOnUiThread(() -> {
+      android.content.Intent intent = new android.content.Intent(
+          android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+          android.net.Uri.fromParts("package", activity.getPackageName(), null));
+      try {
+        activity.startActivity(intent);
+      } catch (android.content.ActivityNotFoundException | SecurityException missing) {
+        android.widget.Toast.makeText(activity, UiText.text("需要麦克风权限才能使用语音，请在系统设置中允许"),
+            android.widget.Toast.LENGTH_LONG).show();
+      }
+    });
+  }
+
+  @JavascriptInterface
   public String installSpeechData() { return controller.installSpeechData(); }
 
   @JavascriptInterface

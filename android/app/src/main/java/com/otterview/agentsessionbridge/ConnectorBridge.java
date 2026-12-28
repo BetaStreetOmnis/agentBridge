@@ -12,7 +12,6 @@ final class ConnectorBridge {
  ConnectorBridge(MainActivity activity){this.activity=activity;client=new ConnectorClient(BridgeStore.get(activity.getApplicationContext()),(config,secret,type,device,compat)->new ConnectorRtcTransport(activity.getApplicationContext(),config,secret,type,device,compat));networks=new ConnectorNetworkMonitor(activity.getApplicationContext(),client::networkChanged);}
  @JavascriptInterface public String connection(){return client.transportState().toString();}
  @JavascriptInterface public int pairingJob(){int value=latestPairJob;latestPairJob=0;return value;}
- @JavascriptInterface public void scan(){activity.runOnUiThread(activity::startConnectorScan);}
  @JavascriptInterface public String remoteDesktopApps(){try{return RemoteDesktopLauncher.available(activity.getApplicationContext()).toString();}catch(Exception error){return "{\"apps\":[]}";}}
  @JavascriptInterface public String openRemoteDesktop(String json){try{JSONObject args=json!=null&&!json.isEmpty()?new JSONObject(json):new JSONObject();return RemoteDesktopLauncher.launch(activity.getApplicationContext(),args).toString();}catch(Exception error){return "{\"ok\":false,\"error\":\"无法启动外部远控\"}";}}
  @JavascriptInterface public String begin(String action,String json){try{

@@ -63,7 +63,6 @@ public final class MainActivity extends Activity {
   private int townNavigationBarColor;
   private PhoneBridge bridge;
   private ConnectorBridge connectorBridge;
-  private static final int REQUEST_CONNECTOR_CAMERA=41029;
   private SpeechRecognizer recognizer;
   private volatile TextToSpeech textToSpeech;
   private volatile boolean textToSpeechReady;
@@ -1075,10 +1074,6 @@ public final class MainActivity extends Activity {
   }
 
   void connectorEvent(String state,int jobId){runOnUiThread(()->{if(webView!=null)webView.evaluateJavascript("window.phoneConnector&&window.phoneConnector.nativeEvent("+org.json.JSONObject.quote(state)+","+jobId+")",null);});}
-  void startConnectorScan(){
-    if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.CAMERA},REQUEST_CONNECTOR_CAMERA);return;}
-    new com.google.zxing.integration.android.IntentIntegrator(this).setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE).setPrompt(UiText.text("扫描电脑连接器的配对二维码")).setBeepEnabled(false).setOrientationLocked(false).initiateScan();
-  }
   @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
     if (requestCode == REQUEST_SSH_KEY) {
       android.webkit.ValueCallback<android.net.Uri[]> callback = keyPicker;
@@ -1089,8 +1084,6 @@ public final class MainActivity extends Activity {
       if (callback != null) callback.onReceiveValue(allowed ? new android.net.Uri[]{uri} : null);
       return;
     }
-    com.google.zxing.integration.android.IntentResult result=com.google.zxing.integration.android.IntentIntegrator.parseActivityResult(requestCode,resultCode,data);
-    if(result!=null){if(result.getContents()!=null)connectorBridge.acceptUri(result.getContents());else connectorEvent("scan_cancelled",0);return;}
     super.onActivityResult(requestCode,resultCode,data);
   }
   @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(connectorBridge!=null&&Intent.ACTION_VIEW.equals(intent.getAction())&&intent.getData()!=null){connectorBridge.resume();connectorBridge.acceptUri(intent.getData().toString());}}
@@ -1098,7 +1091,6 @@ public final class MainActivity extends Activity {
   @Override
   public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-    if(requestCode==REQUEST_CONNECTOR_CAMERA){if(grantResults.length>0&&grantResults[0]==PackageManager.PERMISSION_GRANTED)startConnectorScan();else connectorEvent("camera_denied",0);return;}
     if (requestCode != REQUEST_VOICE) return;
     if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
       if (voiceCaptureRequested) startCapture();

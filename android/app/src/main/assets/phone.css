@@ -1229,7 +1229,14 @@ html { scrollbar-color: #b2c2ad var(--canvas); scrollbar-width: thin; }
 #machineForm .setupDetails summary { min-height:44px; padding:8px 0; }
 #machineForm #machineSetupHint { color:var(--primary); }
 #machineForm #machineSetupHint.error { color:var(--danger,#ac3d2f); }
-.quickSsh #connectorScan { grid-column:1/-1; background:var(--primary); color:var(--surface); }
+#quickSshScan { order:-1; background:var(--primary); color:var(--surface); }
+.sshSetup p { line-height:1.55; margin:10px 0; font-size:14px; }
+.sshSetup .sshHow { color:var(--muted); }
+.connectorSheet .sshHelp { margin:0; }
+.connectorSheet .quickSsh button { padding-inline:6px; font-size:14px; }
+#voiceForm .voiceCapabilities { margin:0 0 10px; padding:10px 0; gap:7px; border-top:0; }
+#voiceForm #offlineVoiceModel .secondaryAction { background:var(--primary);color:var(--surface); }
+#voiceForm .voiceCapabilities > div { grid-template-columns:auto minmax(0,1fr); }
 #machineBackdrop #scanDetails[hidden] { display:none; }
 #machineForm #saveMachineButton { min-height:48px; margin:0; }
 #machineForm .authRow { display:flex; gap:6px; }
@@ -1248,3 +1255,6 @@ html { scrollbar-color: #b2c2ad var(--canvas); scrollbar-width: thin; }
 #voiceForm .providerNext, #cloudForm .providerNext { outline:2px solid var(--primary); outline-offset:2px; }
 .officeTitle .officeCheck.connecting { display:block; color:var(--primary); }
 .officeTitle .officeCheck.failed { overflow-wrap:anywhere; }
+
+#voiceForm .voiceCapabilities .secondaryAction { min-height:44px; border-radius:10px; border:1px solid var(--line); font-size:14px; font-weight:600; }
+#voiceForm .voiceCapabilities #installSpeechData, #voiceForm .voiceCapabilities #voicePermission { background:var(--surface-muted); color:var(--primary); }

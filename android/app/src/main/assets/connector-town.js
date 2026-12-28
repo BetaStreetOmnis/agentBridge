@@ -117,7 +117,7 @@ window.ConnectorTown = {
       article.dataset.source = 'desktop'; article.dataset.connection = data.online ? 'online' : 'record';
       const header = element('header', 'officeHeader'), title = element('div', 'officeTitle');
       title.append(element('h2', '', data.computer?.name || t('已配对电脑')),
-        element('p', 'officeMeta', `${t('扫码连接')} · ${t(data.online ? '在线' : '连接待恢复')}`),
+        element('p', 'officeMeta', `${t('已配对电脑')} · ${t(data.online ? '在线' : '连接待恢复')}`),
         element('p', 'officeCheck', t('员工对应电脑授权的工具会话；可回复的员工使用电脑模型。')));
       const actions = element('div', 'officeActions');
       actions.append(actionButton(t(data.online ? '刷新员工' : '重新连接'), () => void refresh(), 'dark'));
